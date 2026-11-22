@@ -286,7 +286,7 @@ def main(argv=None):
         # on Kaggle a GPU session must never spend hours building a cache → caches must be attached
         train(cfg, _ensure_cache(cfg, "train", build=not ON_KAGGLE), _ensure_cache(cfg, "val", build=not ON_KAGGLE))
 
-    elif cmd in ("evaluate", "export-forecast", "bench"):
+    elif cmd in ("evaluate", "export-forecast", "bench", "maps"):
         import torch
         from wfsea.data.memmap import open_cache
         from wfsea.data.stats import load_stats
@@ -309,7 +309,14 @@ def main(argv=None):
         bmask = boundary_mask(cache.lats, cache.lons, bw)
         sw = max(bw, float(cfg["eval"].get("score_interior_deg", 0) or 0))
         score_mask = boundary_mask(cache.lats, cache.lons, sw) if sw > bw else None
-        if cmd == "bench":
+        if cmd == "maps":
+            from wfsea.evaluation.maps import make_maps
+            e = cfg["eval"]
+            make_maps(model, cache, spec, stats, out / (mcfg.get("run_name") or cfg["run_name"]) / "maps", device,
+                      n_steps=e["n_steps"], tb_policy=e["tb_policy"], bmask=bmask,
+                      n_starts=int(e.get("maps_starts", 60)), case=e.get("maps_case"),
+                      label=e.get("maps_label") or (mcfg.get("run_name") or "model"))
+        elif cmd == "bench":
             from wfsea.evaluation.bench import bench
             bench(model, cache, spec, args.ckpt, out / (mcfg.get("run_name") or cfg["run_name"]), device,
                   n_steps=cfg["eval"]["n_steps"], n_runs=args.n_runs, tb_policy=cfg["eval"]["tb_policy"],
