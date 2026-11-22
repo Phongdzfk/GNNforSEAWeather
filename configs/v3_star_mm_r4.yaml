@@ -1,0 +1,7 @@
+# v3*-mm stage 1 — rollout fine-tune (24 h) of v2_star_mm. Attach the v2_star_mm output.
+inherit: v3_star_r4.yaml
+run_name: v3_star_mm_r4
+graph:
+  mesh_levels: [1, 2, 4]
+train:
+  init_from: v2_star_mm/best.pt

@@ -1,0 +1,5 @@
+# v2* + multi-level mesh — used ONLY if ablation R passes its decision rule (see abl_multimesh.yaml).
+inherit: v2_star.yaml
+run_name: v2_star_mm
+graph:
+  mesh_levels: [1, 2, 4]

@@ -63,6 +63,7 @@ graph:
   mesh_lat_stop: 28.5
   mesh_lon_start: 92.0
   mesh_lon_stop: 142.0
+  mesh_levels: [1]           # Proposal 1 multi-mesh: [1, 2, 4] adds 4° and 8° edges on the same 500 nodes
   k_g2m: 4
   # "legacy" = 1 feature (z-scored Euclidean distance in degrees), reproduces 538,382 params
   # "geo"    = 4 features (haversine km, dlat, dlon, |cos lat|) — Hieu's upgrade path

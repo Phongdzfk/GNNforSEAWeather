@@ -1,0 +1,12 @@
+# Ablation R (Proposal 1): multi-level mesh on the A0 recipe (v2 size, 15 epochs, interleaved sampler).
+# Same 500 nodes; mesh_levels [1, 2, 4] adds 4° and 8° edges (3,734 → 4,852 mesh edges).
+# Compare paired with A0 = v2_short on val, both evaluated with tb_policy=mask and 120 starts.
+# Decision rule fixed BEFORE looking (project/RUN_PLAN.md): adopt in the final model only if, for t2m/u10/v10,
+#   Δ% at 48–72 h ≤ −2 % with the 95 % CI below 0, and Δ% at 6–24 h has its upper CI below +0.5 %.
+inherit: v2.yaml
+run_name: abl_multimesh
+graph:
+  mesh_levels: [1, 2, 4]
+train:
+  epochs: 15
+  sampler: interleaved
