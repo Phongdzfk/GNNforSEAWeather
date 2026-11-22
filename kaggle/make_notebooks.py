@@ -212,6 +212,38 @@ NOTEBOOKS = {
             "# !wfsea export-forecast --config {CONFIG} --ckpt {CKPT} {EXTRA} --split test paths.scratch=/kaggle/tmp/c",
         ],
     },
+    "04_figures": {
+        "title": "04 · Hình cho luận văn (chương 6)",
+        "intro": "GPU T4 ×1 (cho phần bản đồ), Internet: Off. Mọi hình vẽ bằng code từ dữ liệu thật — không vẽ tay.\n"
+                 "**Input cần gắn:**\n"
+                 "1. Dữ liệu: output `00a` (stats) và `00c` (cache val/test + climatology).\n"
+                 "2. Checkpoint: output run `v3_star_r12` (model chính) và `graphcast_baseline` (B0, để thêm điểm B0 vào đường scaling).\n"
+                 "3. Kết quả đánh giá: upload thư mục `results test` (lần chạy lại, sau khi sửa lỗi static) và `results` (val cũ: v2, v2_wide, v2_wider…) "
+                 "thành 2 Kaggle Dataset rồi gắn vào. Script tự tìm theo năm của lần khởi đầu: 2026 = test, 2025 = val. "
+                 "**Không gắn output lần test đầu tiên (bị lỗi static).**\n\n"
+                 "Kết quả: `/kaggle/working/figures/` (8 hình từ bảng số) và `/kaggle/working/v3_star_r12/maps/` (bản đồ RMSE + mỗi case study 2 hình).",
+        "cells": [
+            "CKPT  = 'v3_star_r12/best.pt'   # model chính\n"
+            "LABEL = 'v3*'\n"
+            "# Case study (giờ khởi đầu UTC, cách nhau bằng dấu phẩy; 'auto' = lần khởi đầu có gió 10 m ERA5 mạnh nhất ở +48 h):\n"
+            "#  - bão Noul (Kiyapo): đổ bộ Calayan, Philippines 24/7 06:10 UTC; Huidong, Quảng Đông 25/7 19:50 UTC\n"
+            "#  - bão Maysak (Henry): đổ bộ Lăng Thủy, Hải Nam 3/7 10:20 UTC; Móng Cái, Quảng Ninh 4/7 12:30 UTC\n"
+            "#  (nguồn: Wikipedia, 2026 Pacific typhoon season)\n"
+            "CASE  = '2026-07-23T00,2026-07-02T00,auto'",
+            "# 1) Bản đồ RMSE theo điểm lưới (60 lần khởi đầu) + các case study bão (~10 phút)\n"
+            "case = f'eval.maps_case={CASE}' if CASE else ''\n"
+            "!wfsea maps --config configs/v2.yaml --ckpt {CKPT} eval.split=test eval.tb_policy=mask \"eval.maps_label={LABEL}\" {case} paths.scratch=/kaggle/tmp/c",
+            "# 2) Điểm B0 cho đường scaling: đánh giá B0 trên val (120 lần khởi đầu, ~20 phút). Bỏ qua nếu đã có B0 val.\n"
+            "!wfsea evaluate --config configs/kaggle.yaml --ckpt graphcast_baseline/best.pt eval.split=val eval.n_starts=120 eval.tb_policy=persist paths.scratch=/kaggle/tmp/c",
+            "# 3) Các hình từ kết quả đánh giá (CPU, ~1 phút)\n"
+            "!python scripts/make_figures.py --out /kaggle/working/figures",
+            "from IPython.display import Image, display\n"
+            "import glob\n"
+            "for f in sorted(glob.glob('/kaggle/working/figures/fig_*.png')) + sorted(glob.glob('/kaggle/working/*/maps/fig_*.png')):\n"
+            "    print(f); display(Image(f, width=900))\n"
+            "import json\nfor c in json.load(open(glob.glob('/kaggle/working/*/maps/case.json')[0])):\n    print(c['start'], c['how'], [round(t['err_km']) for t in c['track']])",
+        ],
+    },
 }
 
 

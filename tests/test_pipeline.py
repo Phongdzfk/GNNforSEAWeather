@@ -184,3 +184,41 @@ def test_bench_and_efficiency_table(cfg):
                         "--runs", "bench_test"], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert "bench_test" in r.stdout
+
+
+def test_maps_rmse_and_case_study(cfg):
+    """`wfsea maps` writes the RMSE-per-grid-point maps and an automatically chosen case study."""
+    a = _args(cfg) + ["run_name=maps_test", "train.epochs=1", "eval.maps_starts=2", "eval.tb_policy=mask"]
+    main(["train", "--config", "smoke.yaml", *a])
+    run = Path(cfg["paths"]["out"]) / "maps_test"
+    main(["maps", "--config", "smoke.yaml", "--ckpt", str(run / "best.pt"), "eval.split=val", *a])
+    m = run / "maps"
+    for f in ("fig_rmse_map.png", "rmse_map.npz", "case.json"):
+        assert (m / f).exists(), f
+    info = json.loads((m / "case.json").read_text())
+    assert len(info) == 1 and info[0]["start"] and len(info[0]["track"]) == 8 and "max ERA5" in info[0]["how"]
+    for f in info[0]["files"]:
+        assert (m / f).exists(), f
+    # explicit cases, comma-separated
+    main(["maps", "--config", "smoke.yaml", "--ckpt", str(run / "best.pt"), "eval.split=val", *a,
+          "eval.maps_case='2023-01-01T06,2023-01-01T12'"])
+    info = json.loads((m / "case.json").read_text())
+    assert [i["how"].startswith("given") for i in info] == [True, True]
+    assert info[0]["start"] != info[1]["start"]
+    z = np.load(m / "rmse_map.npz")
+    assert np.isfinite(z["t2m_24h"]).all() and (z["t2m_24h"] >= 0).all()
+
+
+def test_make_figures_script(cfg, tmp_path):
+    """scripts/make_figures.py draws the chapter-6 figures from evaluate outputs found automatically."""
+    import subprocess, sys
+    a = _args(cfg) + ["run_name=fig_test", "train.epochs=1"]
+    main(["train", "--config", "smoke.yaml", *a])
+    run = Path(cfg["paths"]["out"]) / "fig_test"
+    main(["evaluate", "--config", "smoke.yaml", "--ckpt", str(run / "best.pt"), "eval.split=test", *a])
+    root = Path(__file__).resolve().parents[1]
+    r = subprocess.run([sys.executable, str(root / "scripts" / "make_figures.py"), "--search", str(run.parent),
+                        "--out", str(tmp_path / "figs"), "--runs", "fig_test", "--test-year", "2023"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-2000:]
+    for f in ("fig_rmse_lead.png", "fig_acc_lead.png", "fig_diurnal.png", "fig_spectrum.png"):
+        assert (tmp_path / "figs" / f).exists(), f
