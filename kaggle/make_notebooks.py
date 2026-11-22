@@ -214,13 +214,14 @@ NOTEBOOKS = {
     },
     "04_figures": {
         "title": "04 · Hình cho luận văn (chương 6)",
-        "intro": "GPU T4 ×1 (cho phần bản đồ), Internet: Off. Mọi hình vẽ bằng code từ dữ liệu thật — không vẽ tay.\n"
+        "intro": "GPU T4 ×1, Internet: Off, khoảng 1 giờ 45 phút. Mọi hình vẽ bằng code từ dữ liệu thật — không vẽ tay.\n"
                  "**Input cần gắn:**\n"
                  "1. Dữ liệu: output `00a` (stats) và `00c` (cache val/test + climatology).\n"
-                 "2. Checkpoint: output run `v3_star_r12` (model chính) và `graphcast_baseline` (B0, để thêm điểm B0 vào đường scaling).\n"
-                 "3. Kết quả đánh giá: upload thư mục `results test` (lần chạy lại, sau khi sửa lỗi static) và `results` (val cũ: v2, v2_wide, v2_wider…) "
-                 "thành 2 Kaggle Dataset rồi gắn vào. Script tự tìm theo năm của lần khởi đầu: 2026 = test, 2025 = val. "
-                 "**Không gắn output lần test đầu tiên (bị lỗi static).**\n\n"
+                 "2. Checkpoint (output notebook train): `v3_star_r12` (model chính); `graphcast_baseline`, `v2` (chỉ phiên resume), "
+                 "`v2_wide`, `v2_wider` (cho đường scaling).\n"
+                 "3. Kết quả test: output notebook đánh giá test (bản chạy lại sau khi sửa lỗi static). "
+                 "Script tự tìm theo năm của lần khởi đầu: 2026 = test, 2025 = val. **Không gắn output lần test đầu tiên (bị lỗi static).**\n"
+                 "Mọi input gắn qua **+ Add Input → Notebooks**, không cần upload.\n\n"
                  "Kết quả: `/kaggle/working/figures/` (8 hình từ bảng số) và `/kaggle/working/v3_star_r12/maps/` (bản đồ RMSE + mỗi case study 2 hình).",
         "cells": [
             "CKPT  = 'v3_star_r12/best.pt'   # model chính\n"
@@ -233,8 +234,11 @@ NOTEBOOKS = {
             "# 1) Bản đồ RMSE theo điểm lưới (60 lần khởi đầu) + các case study bão (~10 phút)\n"
             "case = f'eval.maps_case={CASE}' if CASE else ''\n"
             "!wfsea maps --config configs/v2.yaml --ckpt {CKPT} eval.split=test eval.tb_policy=mask \"eval.maps_label={LABEL}\" {case} paths.scratch=/kaggle/tmp/c",
-            "# 2) Điểm B0 cho đường scaling: đánh giá B0 trên val (120 lần khởi đầu, ~20 phút). Bỏ qua nếu đã có B0 val.\n"
-            "!wfsea evaluate --config configs/kaggle.yaml --ckpt graphcast_baseline/best.pt eval.split=val eval.n_starts=120 eval.tb_policy=persist paths.scratch=/kaggle/tmp/c",
+            "# 2) Đường scaling: đánh giá B0, v2, S1 (v2_wide), S2 (v2_wider) trên val — cùng 120 lần khởi đầu, chưa rollout (~20 phút/model)\n"
+            "V = 'eval.split=val eval.n_starts=120 eval.tb_policy=persist paths.scratch=/kaggle/tmp/c'\n"
+            "!wfsea evaluate --config configs/kaggle.yaml --ckpt graphcast_baseline/best.pt {V}\n"
+            "for ck in ['v2', 'v2_wide', 'v2_wider']:\n"
+            "    !wfsea evaluate --config configs/v2.yaml --ckpt {ck}/best.pt {V}",
             "# 3) Các hình từ kết quả đánh giá (CPU, ~1 phút)\n"
             "!python scripts/make_figures.py --out /kaggle/working/figures",
             "from IPython.display import Image, display\n"
