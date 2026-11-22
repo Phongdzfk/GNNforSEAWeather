@@ -2,7 +2,12 @@
 
 Terminology (fixes the review finding): the baseline mesh is a REGULAR
 2° × 2° latitude–longitude lattice with 8-neighbour (Moore) connectivity.
-It is not icosahedral. Proposal 1 (multi-level 1°/2°/4° mesh) plugs in here.
+It is not icosahedral.
+
+Proposal 1 — multi-level mesh (`graph.mesh_levels`, default [1] = baseline): GraphCast-style multi-mesh on the
+SAME 500 nodes. For each stride s in mesh_levels, the nodes on the sub-lattice (i % s == 0 and j % s == 0) are
+also joined to their 8 neighbours s steps away, so [1, 2, 4] adds 4° and 8° edges to the 2° ones. Node count and
+grid↔mesh edges are unchanged; one processor layer then moves information up to 8° instead of 2°.
 
 Legacy settings reproduce the notebook graph exactly:
   500 mesh nodes, 127,836 G→M edges (k=4), 3,734 M→M edges, M→G = reverse(G→M).
@@ -42,6 +47,7 @@ class Graph:
     m2g_dst: np.ndarray          # grid index
     m2g_attr: np.ndarray
     edge_features: str
+    mesh_levels: tuple = (1,)
 
     @property
     def n_mesh(self) -> int:
@@ -56,7 +62,8 @@ class Graph:
                          self.mesh_lats[self.m2m_dst], self.mesh_lons[self.m2m_dst])
         deg = np.bincount(self.m2m_dst, minlength=self.n_mesh)
         return {
-            "mesh_type": "regular lat-lon, 8-neighbour",
+            "mesh_type": "regular lat-lon, 8-neighbour" + (f", multi-level strides {list(self.mesh_levels)}"
+                                                             if len(self.mesh_levels) > 1 else ""),
             "mesh_shape": list(self.mesh_shape), "n_mesh": int(self.n_mesh),
             "n_g2m": int(len(self.g2m_src)), "n_m2m": int(len(self.m2m_src)), "n_m2g": int(len(self.m2g_src)),
             "edge_features": self.edge_features, "edge_dim": int(self.edge_dim),
@@ -70,14 +77,17 @@ class Graph:
         out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(out_dir / "graph.npz", **{k: v for k, v in self.__dict__.items()
                                                        if isinstance(v, np.ndarray)},
-                            mesh_shape=np.array(self.mesh_shape), edge_features=np.array(self.edge_features))
+                            mesh_shape=np.array(self.mesh_shape), edge_features=np.array(self.edge_features),
+                            mesh_levels=np.array(self.mesh_levels))
         (out_dir / "graph_stats.json").write_text(json.dumps(self.stats(), indent=2))
 
     @classmethod
     def load(cls, path: str | Path) -> "Graph":
         z = np.load(path)
-        kw = {k: z[k] for k in z.files if k not in ("mesh_shape", "edge_features")}
-        return cls(mesh_shape=tuple(int(x) for x in z["mesh_shape"]), edge_features=str(z["edge_features"]), **kw)
+        kw = {k: z[k] for k in z.files if k not in ("mesh_shape", "edge_features", "mesh_levels")}
+        lv = tuple(int(x) for x in z["mesh_levels"]) if "mesh_levels" in z.files else (1,)
+        return cls(mesh_shape=tuple(int(x) for x in z["mesh_shape"]), edge_features=str(z["edge_features"]),
+                   mesh_levels=lv, **kw)
 
 
 def _edge_attr(kind, src_lat, src_lon, dst_lat, dst_lon):
@@ -97,7 +107,7 @@ def _edge_attr(kind, src_lat, src_lon, dst_lat, dst_lon):
 def build_graph(grid_lats: np.ndarray, grid_lons: np.ndarray, mesh_res: float = 2.0,
                 mesh_lat_start: float = -10.0, mesh_lat_stop: float = 28.5,
                 mesh_lon_start: float = 92.0, mesh_lon_stop: float = 142.0,
-                k_g2m: int = 4, edge_features: str = "legacy") -> Graph:
+                k_g2m: int = 4, edge_features: str = "legacy", mesh_levels=(1,)) -> Graph:
     mlat1 = np.arange(mesh_lat_start, mesh_lat_stop, mesh_res)
     mlon1 = np.arange(mesh_lon_start, mesh_lon_stop, mesh_res)
     mlat, mlon = (a.reshape(-1) for a in np.meshgrid(mlat1, mlon1, indexing="ij"))
@@ -111,13 +121,17 @@ def build_graph(grid_lats: np.ndarray, grid_lons: np.ndarray, mesh_res: float = 
     g2m_dst = idx.reshape(-1)
     g2m_attr = _edge_attr(edge_features, glat[g2m_src], glon[g2m_src], mlat[g2m_dst], mlon[g2m_dst])
 
+    levels = tuple(sorted({int(x) for x in (mesh_levels or (1,))}))
+    if levels[0] != 1:
+        raise ValueError(f"graph.mesh_levels must contain 1 (the base 8-neighbour mesh), got {list(levels)}")
     src, dst = [], []
-    for i in range(nla):
-        for j in range(nlo):
-            for di in (-1, 0, 1):
-                for dj in (-1, 0, 1):
-                    if (di or dj) and 0 <= i + di < nla and 0 <= j + dj < nlo:
-                        src.append(i * nlo + j); dst.append((i + di) * nlo + j + dj)
+    for s in levels:                 # s = 1 is the baseline; s > 1 adds edges on the sub-lattice, s steps apart
+        for i in range(0, nla, s):
+            for j in range(0, nlo, s):
+                for di in (-s, 0, s):
+                    for dj in (-s, 0, s):
+                        if (di or dj) and 0 <= i + di < nla and 0 <= j + dj < nlo:
+                            src.append(i * nlo + j); dst.append((i + di) * nlo + j + dj)
     m2m_src, m2m_dst = np.array(src), np.array(dst)
     if edge_features == "legacy":
         m2m_attr = np.zeros((len(m2m_src), 1), np.float32)   # nb4 fed zeros on mesh edges
@@ -128,11 +142,11 @@ def build_graph(grid_lats: np.ndarray, grid_lons: np.ndarray, mesh_res: float = 
                  g2m_src=g2m_src, g2m_dst=g2m_dst, g2m_attr=g2m_attr,
                  m2m_src=m2m_src, m2m_dst=m2m_dst, m2m_attr=m2m_attr,
                  m2g_src=g2m_dst.copy(), m2g_dst=g2m_src.copy(), m2g_attr=g2m_attr.copy(),
-                 edge_features=edge_features)
+                 edge_features=edge_features, mesh_levels=levels)
 
 
 def build_graph_from_config(cfg, grid_lats, grid_lons) -> Graph:
     g = cfg.get("graph", {})
     return build_graph(grid_lats, grid_lons, g.get("mesh_res", 2.0), g.get("mesh_lat_start", -10.0),
                        g.get("mesh_lat_stop", 28.5), g.get("mesh_lon_start", 92.0), g.get("mesh_lon_stop", 142.0),
-                       g.get("k_g2m", 4), g.get("edge_features", "legacy"))
+                       g.get("k_g2m", 4), g.get("edge_features", "legacy"), g.get("mesh_levels") or (1,))

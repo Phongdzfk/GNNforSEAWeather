@@ -1,0 +1,7 @@
+# v3*-mm stage 2 — 72 h rollouts. Attach the v3_star_mm_r4 output.
+inherit: v3_star_r12.yaml
+run_name: v3_star_mm_r12
+graph:
+  mesh_levels: [1, 2, 4]
+train:
+  init_from: v3_star_mm_r4/best.pt

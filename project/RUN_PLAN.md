@@ -52,7 +52,7 @@ Trong lúc Phong chạy bước 0 (vài giờ CPU), Hiếu và Tùng có thể k
 | **F2** | Phong | như trên | `CONFIG='configs/v2_gated.yaml'`, `EXTRA='run_name=f2_gated train.epochs=15 train.sampler=interleaved'` — gated fusion | dữ liệu | ~½ phiên |
 | **F3** | Phong | như trên | `CONFIG='configs/v2_xattn.yaml'`, `EXTRA='run_name=f3_xattn train.epochs=15 train.sampler=interleaved'` — cross-attention (Proposal 4) | dữ liệu | ~½ phiên |
 | **v4** | Phong | `01_train_graphcast` | `CONFIG='configs/v4_boundary.yaml'` | dữ liệu + output **v3b** | 1 phiên |
-| **R** | Hiếu | — | Mesh đa mức (Đề xuất 1): code mới trong `graph/`, qua Pull Request | — | 1–2 phiên |
+| **R** | Phong | `01_train_graphcast` | `CONFIG='configs/abl_multimesh.yaml'` — mesh đa mức (Đề xuất 1): cùng 500 nút, thêm cạnh 4° và 8° (`graph.mesh_levels=[1,2,4]`, 3.734 → 4.852 cạnh mesh), công thức A0 (15 epoch). Đánh giá: `03_evaluate`, val, `tb_policy=mask`, 120 lần khởi đầu; so cặp với A0 (`v2_short/eval_mask`). **Quy tắc chốt trước:** đưa vào model cuối chỉ khi t2m/u10/v10 ở 48–72 h ≤ −2 % với CI 95 % dưới 0, và ở 6–24 h cận trên CI < +0,5 %. Nếu đạt: train lại chuỗi `v2_star_mm` → `v3_star_mm_r4` → `v3_star_mm_r12` (≈ 38 GPU-giờ) rồi đánh giá test như v3\* | dữ liệu | ~½ phiên |
 | **F** | Tùng | `03_evaluate` | bản tốt nhất + B0 + unet_v2, `SPLIT='test'`, thêm ô `oracle` và `export-forecast` | dữ liệu + output các run | ~3 giờ |
 
 Ghi chú:

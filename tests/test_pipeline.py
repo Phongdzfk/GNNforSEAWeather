@@ -222,3 +222,29 @@ def test_make_figures_script(cfg, tmp_path):
     assert r.returncode == 0, r.stderr[-2000:]
     for f in ("fig_rmse_lead.png", "fig_acc_lead.png", "fig_diurnal.png", "fig_spectrum.png"):
         assert (tmp_path / "figs" / f).exists(), f
+
+
+def test_multimesh_train_evaluate(cfg):
+    """A multi-level mesh run trains, and evaluate rebuilds the same graph from the checkpoint config."""
+    a = _args(cfg) + ["run_name=mm_test", "train.epochs=1", "graph.mesh_levels=[1,2]", "graph.edge_features=geo"]
+    main(["train", "--config", "smoke.yaml", *a])
+    run = Path(cfg["paths"]["out"]) / "mm_test"
+    # evaluate WITHOUT the override: the graph must come from the checkpoint's own config
+    main(["evaluate", "--config", "smoke.yaml", "--ckpt", str(run / "best.pt"), *_args(cfg), "eval.split=val"])
+    assert (run / "eval_persist" / "summary_rmse.csv").exists()
+    from wfsea.graph.mesh import build_graph_from_config
+    from wfsea.models import load_checkpoint
+    model, ccfg, *_ = load_checkpoint(run / "best.pt")
+    base = build_graph_from_config(ccfg | {"graph": {**ccfg["graph"], "mesh_levels": [1]}}, model_lats := _ck_lats(run), _ck_lons(run))
+    assert list(ccfg["graph"]["mesh_levels"]) == [1, 2]
+    assert model.m2m_src.numel() > len(base.m2m_src)
+
+
+def _ck_lats(run):
+    import torch
+    return torch.load(run / "best.pt", map_location="cpu", weights_only=False)["grid_lats"]
+
+
+def _ck_lons(run):
+    import torch
+    return torch.load(run / "best.pt", map_location="cpu", weights_only=False)["grid_lons"]

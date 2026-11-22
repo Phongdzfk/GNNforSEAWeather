@@ -157,3 +157,25 @@ def test_xattn_ignores_padding_and_uses_neighbours():
     assert d[8, 8] > 0 and d[5, 5] > 0 and d[13, 8] > 0
     assert d[0, 0] == 0 and d[8, 15] == 0 and d[2, 8] == 0
     assert torch.isfinite(f(h, sat2)).all()                       # edge cells (padding masked) are fine
+
+
+def test_multilevel_mesh_adds_long_edges_on_same_nodes():
+    """Proposal 1: mesh_levels [1, 2, 4] keeps the 500 nodes and the grid↔mesh edges, adds 4° and 8° mesh edges."""
+    import numpy as np
+    from wfsea.graph.mesh import Graph, build_graph
+    lats = np.arange(28.5, -11.25, -0.25); lons = np.arange(92.0, 142.25, 0.25)
+    base = build_graph(lats, lons, edge_features="geo")
+    mm = build_graph(lats, lons, edge_features="geo", mesh_levels=[1, 2, 4])
+    assert mm.n_mesh == base.n_mesh == 500 and len(mm.g2m_src) == len(base.g2m_src)
+    assert len(base.m2m_src) == 3734 and len(mm.m2m_src) == 3734 + 1118
+    assert len(set(zip(mm.m2m_src.tolist(), mm.m2m_dst.tolist()))) == len(mm.m2m_src)      # no duplicate edges
+    assert set(zip(base.m2m_src.tolist(), base.m2m_dst.tolist())) <= set(zip(mm.m2m_src.tolist(), mm.m2m_dst.tolist()))
+    assert mm.stats()["m2m_length_km"]["max"] > 4 * base.stats()["m2m_length_km"]["max"] * 0.9
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        mm.save(d); g2 = Graph.load(f"{d}/graph.npz")
+    assert g2.mesh_levels == (1, 2, 4) and len(g2.m2m_src) == len(mm.m2m_src)
+    try:
+        build_graph(lats, lons, mesh_levels=[2, 4]); raise AssertionError("must require level 1")
+    except ValueError:
+        pass
