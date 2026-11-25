@@ -161,8 +161,13 @@ def main(argv=None):
     ap.add_argument("--config", default=None)
     ap.add_argument("--split", default="train")
     ap.add_argument("--ckpt", default=None)
-    ap.add_argument("--start", default="last", help="export-forecast: time index, ISO time, or 'last'")
+    ap.add_argument("--start", default="last",
+                    help="export-forecast: comma list of time index, ISO time, 'last' or 'lastN' (N latest starts)")
     ap.add_argument("--forecast-dir", default=None)
+    ap.add_argument("--fields", default="all", choices=["all", "surface"],
+                    help="export-forecast: all 41 channels + derived, or only the surface fields used by the demo")
+    ap.add_argument("--with-truth", action="store_true",
+                    help="export-forecast: also store ERA5 at the same valid times (era5_*), for verification")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--part", type=int, default=None, help="materialize: build only this part of the train cache")
     ap.add_argument("--years", default=None, help="download-*/stats: e.g. 2015-2018 or 2015,2016")
@@ -361,18 +366,31 @@ def main(argv=None):
         else:
             import numpy as np
             from wfsea.inference.export import export_forecast
-            valid = cache.valid_starts(n_future=0)
+            from wfsea.inference.export import SURFACE_FIELDS
             n = cfg["eval"]["n_steps"]
-            if args.start == "last":
-                t0 = int(valid[-1])
-            elif args.start.isdigit():
-                t0 = int(args.start)
-            else:
-                t0 = int(np.argmin(np.abs(cache.times - np.datetime64(args.start))))
-            n = min(n, cache.T - 1 - t0) if cfg["eval"]["tb_policy"] == "oracle" else n
-            p = export_forecast(model, cache, spec, stats, t0, n, args.forecast_dir or out / "forecasts",
-                                cfg["eval"]["tb_policy"], device, bmask)
-            print("wrote", p)
+            # an archive start needs 2 past states and n future time steps (forcings are read from the cache)
+            valid = cache.valid_starts(n_future=n)
+            if len(valid) == 0:
+                raise SystemExit(f"export-forecast: no start in this cache has {n} future steps")
+            starts = []
+            for s in str(args.start).split(","):
+                s = s.strip()
+                if s == "last":
+                    starts.append(int(valid[-1]))
+                elif s.startswith("last"):          # e.g. last8 = the 8 latest valid starts
+                    starts += [int(v) for v in valid[-int(s[4:]):]]
+                else:
+                    t = int(s) if s.isdigit() else int(np.argmin(np.abs(cache.times - np.datetime64(s))))
+                    t0 = int(valid[np.argmin(np.abs(valid - t))])      # snap to the nearest valid start
+                    if t0 != t:
+                        print(f"[export] {s}: snapped to valid start {str(cache.times[t0])[:16]}")
+                    starts.append(t0)
+            fields = SURFACE_FIELDS if args.fields == "surface" else None
+            for t0 in sorted(set(starts)):
+                p = export_forecast(model, cache, spec, stats, t0, n, args.forecast_dir or out / "forecasts",
+                                    cfg["eval"]["tb_policy"], device, bmask, fields=fields,
+                                    with_truth=args.with_truth, model_name=mcfg.get("run_name") or "graphcast_sea")
+                print("wrote", p)
 
     else:
         ap.error(f"unknown command {cmd}")

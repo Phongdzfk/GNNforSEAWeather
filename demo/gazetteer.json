@@ -1,0 +1,686 @@
+[
+{
+"name": "Hà Nội",
+"lat": 21.03,
+"lon": 105.85,
+"aliases": [
+"hanoi",
+"ha noi",
+"thu do"
+]
+},
+{
+"name": "TP. Hồ Chí Minh",
+"lat": 10.78,
+"lon": 106.7,
+"aliases": [
+"sai gon",
+"saigon",
+"ho chi minh",
+"tp hcm",
+"hcm",
+"tphcm",
+"ho chi minh city"
+]
+},
+{
+"name": "Hải Phòng",
+"lat": 20.86,
+"lon": 106.68,
+"aliases": []
+},
+{
+"name": "Đà Nẵng",
+"lat": 16.05,
+"lon": 108.2,
+"aliases": [
+"da nang",
+"danang"
+]
+},
+{
+"name": "Cần Thơ",
+"lat": 10.03,
+"lon": 105.78,
+"aliases": []
+},
+{
+"name": "Huế",
+"lat": 16.46,
+"lon": 107.59,
+"aliases": [
+"thua thien hue",
+"hue"
+]
+},
+{
+"name": "Nha Trang",
+"lat": 12.24,
+"lon": 109.19,
+"aliases": [
+"khanh hoa"
+]
+},
+{
+"name": "Đà Lạt",
+"lat": 11.94,
+"lon": 108.44,
+"aliases": [
+"lam dong",
+"dalat"
+]
+},
+{
+"name": "Vinh",
+"lat": 18.68,
+"lon": 105.68,
+"aliases": [
+"nghe an"
+]
+},
+{
+"name": "Quy Nhơn",
+"lat": 13.78,
+"lon": 109.22,
+"aliases": [
+"binh dinh"
+]
+},
+{
+"name": "Hạ Long",
+"lat": 20.95,
+"lon": 107.08,
+"aliases": [
+"quang ninh",
+"vinh ha long",
+"halong"
+]
+},
+{
+"name": "Móng Cái",
+"lat": 21.53,
+"lon": 107.97,
+"aliases": []
+},
+{
+"name": "Sa Pa",
+"lat": 22.34,
+"lon": 103.84,
+"aliases": [
+"sapa"
+]
+},
+{
+"name": "Lào Cai",
+"lat": 22.48,
+"lon": 103.97,
+"aliases": []
+},
+{
+"name": "Điện Biên Phủ",
+"lat": 21.39,
+"lon": 103.02,
+"aliases": [
+"dien bien"
+]
+},
+{
+"name": "Sơn La",
+"lat": 21.33,
+"lon": 103.91,
+"aliases": []
+},
+{
+"name": "Lai Châu",
+"lat": 22.4,
+"lon": 103.47,
+"aliases": []
+},
+{
+"name": "Hà Giang",
+"lat": 22.82,
+"lon": 104.98,
+"aliases": []
+},
+{
+"name": "Cao Bằng",
+"lat": 22.67,
+"lon": 106.26,
+"aliases": []
+},
+{
+"name": "Lạng Sơn",
+"lat": 21.85,
+"lon": 106.76,
+"aliases": []
+},
+{
+"name": "Tuyên Quang",
+"lat": 21.82,
+"lon": 105.21,
+"aliases": []
+},
+{
+"name": "Thái Nguyên",
+"lat": 21.59,
+"lon": 105.85,
+"aliases": []
+},
+{
+"name": "Bắc Ninh",
+"lat": 21.18,
+"lon": 106.07,
+"aliases": []
+},
+{
+"name": "Hải Dương",
+"lat": 20.94,
+"lon": 106.33,
+"aliases": []
+},
+{
+"name": "Hưng Yên",
+"lat": 20.65,
+"lon": 106.05,
+"aliases": []
+},
+{
+"name": "Nam Định",
+"lat": 20.42,
+"lon": 106.17,
+"aliases": []
+},
+{
+"name": "Ninh Bình",
+"lat": 20.25,
+"lon": 105.97,
+"aliases": []
+},
+{
+"name": "Thanh Hóa",
+"lat": 19.81,
+"lon": 105.78,
+"aliases": [
+"thanh hoa"
+]
+},
+{
+"name": "Hà Tĩnh",
+"lat": 18.34,
+"lon": 105.91,
+"aliases": []
+},
+{
+"name": "Đồng Hới",
+"lat": 17.47,
+"lon": 106.62,
+"aliases": [
+"quang binh"
+]
+},
+{
+"name": "Đông Hà",
+"lat": 16.82,
+"lon": 107.1,
+"aliases": [
+"quang tri"
+]
+},
+{
+"name": "Tam Kỳ",
+"lat": 15.57,
+"lon": 108.47,
+"aliases": [
+"quang nam"
+]
+},
+{
+"name": "Hội An",
+"lat": 15.88,
+"lon": 108.33,
+"aliases": []
+},
+{
+"name": "Quảng Ngãi",
+"lat": 15.12,
+"lon": 108.8,
+"aliases": []
+},
+{
+"name": "Tuy Hòa",
+"lat": 13.09,
+"lon": 109.3,
+"aliases": [
+"phu yen"
+]
+},
+{
+"name": "Phan Rang",
+"lat": 11.57,
+"lon": 108.99,
+"aliases": [
+"ninh thuan",
+"phan rang thap cham"
+]
+},
+{
+"name": "Phan Thiết",
+"lat": 10.93,
+"lon": 108.1,
+"aliases": [
+"binh thuan",
+"mui ne"
+]
+},
+{
+"name": "Buôn Ma Thuột",
+"lat": 12.67,
+"lon": 108.04,
+"aliases": [
+"dak lak",
+"daklak",
+"buon me thuot"
+]
+},
+{
+"name": "Pleiku",
+"lat": 13.98,
+"lon": 108.0,
+"aliases": [
+"gia lai"
+]
+},
+{
+"name": "Kon Tum",
+"lat": 14.35,
+"lon": 108.0,
+"aliases": []
+},
+{
+"name": "Gia Nghĩa",
+"lat": 12.0,
+"lon": 107.69,
+"aliases": [
+"dak nong"
+]
+},
+{
+"name": "Biên Hòa",
+"lat": 10.95,
+"lon": 106.82,
+"aliases": [
+"dong nai"
+]
+},
+{
+"name": "Vũng Tàu",
+"lat": 10.35,
+"lon": 107.08,
+"aliases": [
+"ba ria vung tau",
+"ba ria"
+]
+},
+{
+"name": "Thủ Dầu Một",
+"lat": 10.98,
+"lon": 106.65,
+"aliases": [
+"binh duong"
+]
+},
+{
+"name": "Tây Ninh",
+"lat": 11.31,
+"lon": 106.1,
+"aliases": []
+},
+{
+"name": "Tân An",
+"lat": 10.54,
+"lon": 106.41,
+"aliases": [
+"long an"
+]
+},
+{
+"name": "Mỹ Tho",
+"lat": 10.36,
+"lon": 106.36,
+"aliases": [
+"tien giang"
+]
+},
+{
+"name": "Bến Tre",
+"lat": 10.24,
+"lon": 106.38,
+"aliases": []
+},
+{
+"name": "Vĩnh Long",
+"lat": 10.25,
+"lon": 105.97,
+"aliases": []
+},
+{
+"name": "Trà Vinh",
+"lat": 9.93,
+"lon": 106.35,
+"aliases": []
+},
+{
+"name": "Cao Lãnh",
+"lat": 10.46,
+"lon": 105.63,
+"aliases": [
+"dong thap"
+]
+},
+{
+"name": "Long Xuyên",
+"lat": 10.39,
+"lon": 105.43,
+"aliases": [
+"an giang"
+]
+},
+{
+"name": "Rạch Giá",
+"lat": 10.01,
+"lon": 105.08,
+"aliases": [
+"kien giang"
+]
+},
+{
+"name": "Phú Quốc",
+"lat": 10.23,
+"lon": 103.96,
+"aliases": [
+"phu quoc"
+]
+},
+{
+"name": "Sóc Trăng",
+"lat": 9.6,
+"lon": 105.97,
+"aliases": []
+},
+{
+"name": "Bạc Liêu",
+"lat": 9.29,
+"lon": 105.72,
+"aliases": []
+},
+{
+"name": "Cà Mau",
+"lat": 9.18,
+"lon": 105.15,
+"aliases": []
+},
+{
+"name": "Côn Đảo",
+"lat": 8.68,
+"lon": 106.61,
+"aliases": [
+"con son"
+]
+},
+{
+"name": "Vị Thanh",
+"lat": 9.78,
+"lon": 105.47,
+"aliases": [
+"hau giang"
+]
+},
+{
+"name": "Yên Bái",
+"lat": 21.72,
+"lon": 104.91,
+"aliases": []
+},
+{
+"name": "Việt Trì",
+"lat": 21.32,
+"lon": 105.4,
+"aliases": [
+"phu tho"
+]
+},
+{
+"name": "Vĩnh Yên",
+"lat": 21.31,
+"lon": 105.6,
+"aliases": [
+"vinh phuc"
+]
+},
+{
+"name": "Bắc Giang",
+"lat": 21.27,
+"lon": 106.19,
+"aliases": []
+},
+{
+"name": "Hòa Bình",
+"lat": 20.81,
+"lon": 105.34,
+"aliases": []
+},
+{
+"name": "Thái Bình",
+"lat": 20.45,
+"lon": 106.34,
+"aliases": []
+},
+{
+"name": "Phủ Lý",
+"lat": 20.54,
+"lon": 105.91,
+"aliases": [
+"ha nam"
+]
+},
+{
+"name": "Bắc Kạn",
+"lat": 22.15,
+"lon": 105.83,
+"aliases": []
+},
+{
+"name": "Đồng Xoài",
+"lat": 11.54,
+"lon": 106.89,
+"aliases": [
+"binh phuoc"
+]
+},
+{
+"name": "Cát Bà",
+"lat": 20.73,
+"lon": 107.05,
+"aliases": []
+},
+{
+"name": "Bạch Long Vĩ",
+"lat": 20.13,
+"lon": 107.73,
+"aliases": []
+},
+{
+"name": "Lý Sơn",
+"lat": 15.38,
+"lon": 109.12,
+"aliases": []
+},
+{
+"name": "Quần đảo Hoàng Sa",
+"lat": 16.5,
+"lon": 112.0,
+"aliases": [
+"hoang sa",
+"paracel"
+]
+},
+{
+"name": "Quần đảo Trường Sa",
+"lat": 8.65,
+"lon": 111.92,
+"aliases": [
+"truong sa",
+"spratly"
+]
+},
+{
+"name": "Bangkok",
+"lat": 13.75,
+"lon": 100.5,
+"aliases": [
+"bang coc",
+"krung thep"
+]
+},
+{
+"name": "Vientiane",
+"lat": 17.97,
+"lon": 102.6,
+"aliases": [
+"vieng chan",
+"vientiane"
+]
+},
+{
+"name": "Phnom Penh",
+"lat": 11.56,
+"lon": 104.92,
+"aliases": [
+"phnom penh",
+"nam vang"
+]
+},
+{
+"name": "Manila",
+"lat": 14.6,
+"lon": 120.98,
+"aliases": []
+},
+{
+"name": "Kuala Lumpur",
+"lat": 3.14,
+"lon": 101.69,
+"aliases": []
+},
+{
+"name": "Singapore",
+"lat": 1.35,
+"lon": 103.82,
+"aliases": []
+},
+{
+"name": "Jakarta",
+"lat": -6.21,
+"lon": 106.85,
+"aliases": []
+},
+{
+"name": "Yangon",
+"lat": 16.84,
+"lon": 96.17,
+"aliases": [
+"rangoon"
+]
+},
+{
+"name": "Hong Kong",
+"lat": 22.32,
+"lon": 114.17,
+"aliases": [
+"hong kong",
+"huong cang"
+]
+},
+{
+"name": "Quảng Châu",
+"lat": 23.13,
+"lon": 113.26,
+"aliases": [
+"guangzhou"
+]
+},
+{
+"name": "Hải Khẩu",
+"lat": 20.04,
+"lon": 110.34,
+"aliases": [
+"haikou",
+"hai nam",
+"hainan"
+]
+},
+{
+"name": "Đài Bắc",
+"lat": 25.03,
+"lon": 121.56,
+"aliases": [
+"taipei"
+]
+},
+{
+"name": "Côn Minh",
+"lat": 25.04,
+"lon": 102.71,
+"aliases": [
+"kunming"
+]
+},
+{
+"name": "Cebu",
+"lat": 10.32,
+"lon": 123.89,
+"aliases": []
+},
+{
+"name": "Davao",
+"lat": 7.07,
+"lon": 125.61,
+"aliases": []
+},
+{
+"name": "Kota Kinabalu",
+"lat": 5.98,
+"lon": 116.07,
+"aliases": []
+},
+{
+"name": "Bandar Seri Begawan",
+"lat": 4.9,
+"lon": 114.94,
+"aliases": [
+"brunei"
+]
+},
+{
+"name": "Chiang Mai",
+"lat": 18.79,
+"lon": 98.98,
+"aliases": []
+},
+{
+"name": "Siem Reap",
+"lat": 13.36,
+"lon": 103.86,
+"aliases": [
+"xiem riep"
+]
+},
+{
+"name": "Luang Prabang",
+"lat": 19.89,
+"lon": 102.13,
+"aliases": [
+"luong pha bang"
+]
+}
+]
