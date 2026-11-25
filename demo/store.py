@@ -1,0 +1,254 @@
+"""Forecast store for the demo: reads forecast_<init>.nc files written by `wfsea export-forecast`.
+
+Everything the API, the dashboard and the chatbot show comes from these files; nothing is invented.
+Times in the files are UTC; the demo reports local time as UTC+7 (Vietnam, ICT).
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import unicodedata
+from difflib import get_close_matches
+from pathlib import Path
+
+import numpy as np
+import xarray as xr
+from scipy.ndimage import maximum_filter, minimum_filter
+
+LOCAL_OFFSET_H = 7
+HERE = Path(__file__).parent
+
+# Display metadata for the map layers (units after conversion in the file).
+LAYERS = {
+    "t2m_c": {"label": "Nhiệt độ 2 m", "units": "°C"},
+    "wind10_speed": {"label": "Gió 10 m", "units": "m/s"},
+    "tp_mm": {"label": "Mưa 6 giờ", "units": "mm/6 h"},
+    "msl_hpa": {"label": "Khí áp mực biển", "units": "hPa"},
+    "rh2m": {"label": "Độ ẩm 2 m", "units": "%"},
+}
+
+# Typical error of the final model v3* on the 2026 test year (thesis, Appendix B), by lead 6..72 h.
+# Domain averages; t2m errors are about 0.6 K over the sea and 1.1–1.3 K over land at +24 h (Table 6.9).
+TYPICAL_RMSE = {
+    "t2m_c": [0.62, 0.68, 0.74, 0.77, 0.83, 0.89, 0.95, 0.99, 1.03, 1.07, 1.11, 1.14],
+    "u10": [0.91, 1.10, 1.24, 1.35, 1.50, 1.63, 1.74, 1.84, 1.95, 2.06, 2.14, 2.21],
+    "v10": [0.95, 1.14, 1.27, 1.39, 1.52, 1.65, 1.77, 1.90, 2.02, 2.13, 2.21, 2.29],
+}
+T2M_REGION_RMSE = {"sea": (0.56, 0.78), "plain": (1.08, 1.71), "mountain": (1.32, 1.96)}   # +24 h, +72 h
+REGION_NAMES = {0: "sea", 1: "plain", 2: "mountain"}
+COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
+COMPASS_VI = ["Bắc", "Bắc Đông Bắc", "Đông Bắc", "Đông Đông Bắc", "Đông", "Đông Đông Nam", "Đông Nam", "Nam Đông Nam",
+              "Nam", "Nam Tây Nam", "Tây Nam", "Tây Tây Nam", "Tây", "Tây Tây Bắc", "Tây Bắc", "Bắc Tây Bắc"]
+
+
+def _r(x, nd=1):
+    return None if x is None or not np.isfinite(x) else round(float(x), nd)
+
+
+def norm_text(s: str) -> str:
+    s = unicodedata.normalize("NFD", s.lower().replace("đ", "d"))
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    return " ".join("".join(c if c.isalnum() else " " for c in s).split())
+
+
+def haversine_km(lat1, lon1, lat2, lon2):
+    p1, p2 = np.radians(lat1), np.radians(lat2)
+    a = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(np.radians(lon2 - lon1) / 2) ** 2
+    return 6371.0 * 2 * np.arcsin(np.sqrt(a))
+
+
+class Gazetteer:
+    def __init__(self, path=HERE / "gazetteer.json"):
+        self.places = json.loads(Path(path).read_text(encoding="utf-8"))
+        self.index = {}
+        for p in self.places:
+            for key in [p["name"], *p.get("aliases", [])]:
+                self.index.setdefault(norm_text(key), p)
+
+    def lookup(self, query: str) -> dict:
+        q = norm_text(query)
+        for prefix in ("thanh pho ", "tp ", "tinh ", "city of ", "province "):
+            if q.startswith(prefix) and q[len(prefix):] in self.index:
+                q = q[len(prefix):]
+        if q in self.index:
+            p = self.index[q]
+            return {"found": True, "name": p["name"], "lat": p["lat"], "lon": p["lon"]}
+        close = get_close_matches(q, list(self.index), n=3, cutoff=0.8)
+        if close:
+            p = self.index[close[0]]
+            return {"found": True, "name": p["name"], "lat": p["lat"], "lon": p["lon"], "matched": close[0]}
+        return {"found": False, "query": query,
+                "hint": "Place not in the gazetteer. If you know its coordinates, call get_point_forecast with them "
+                        "and say they are approximate."}
+
+
+class ForecastStore:
+    def __init__(self, directory):
+        self.dir = Path(directory)
+        self._cache: dict[str, xr.Dataset] = {}
+        self._lock = threading.Lock()       # netCDF/HDF5 is not thread-safe; FastAPI serves requests in threads
+
+    # ---------- runs ----------
+    def files(self) -> dict[str, Path]:
+        """init time (UTC, 'YYYY-MM-DDTHH:MM') → file, from names forecast_YYYYMMDD_HH.nc (no file is opened)."""
+        out = {}
+        for p in sorted(self.dir.glob("forecast_*.nc")):
+            m = re.fullmatch(r"forecast_(\d{4})(\d{2})(\d{2})_(\d{2})", p.stem)
+            if m:
+                out[f"{m[1]}-{m[2]}-{m[3]}T{m[4]}:00"] = p
+        return out
+
+    def runs(self) -> list[dict]:
+        res = []
+        for init, p in sorted(self.files().items(), reverse=True):
+            ds = self.open(init)
+            res.append({"init_time_utc": init, "init_time_local": self.local(np.datetime64(init)),
+                        "leads_h": [int(x) for x in ds.lead.values], "model": ds.attrs.get("model"),
+                        "has_era5": any(v.startswith("era5_") for v in ds.data_vars)})
+        return res
+
+    def open(self, init: str | None = None) -> xr.Dataset:
+        files = self.files()
+        if not files:
+            raise FileNotFoundError(f"no forecast_*.nc in {self.dir}")
+        init = init or max(files)
+        if init not in files:
+            raise KeyError(f"unknown run {init}; available: {sorted(files)}")
+        with self._lock:
+            if init not in self._cache:
+                self._cache[init] = xr.load_dataset(files[init])     # whole file in memory (~30–60 MB)
+        return self._cache[init]
+
+    @staticmethod
+    def local(t) -> str:
+        t = np.datetime64(t, "m") + np.timedelta64(LOCAL_OFFSET_H, "h")
+        return str(t).replace("T", " ")
+
+    # ---------- grid ----------
+    def grid(self, var: str, lead: int, init: str | None = None, source: str = "forecast") -> dict:
+        ds = self.open(init)
+        name = f"era5_{var}" if source == "era5" else var
+        if source == "diff":
+            if f"era5_{var}" not in ds:
+                raise KeyError("this run has no ERA5 fields")
+            da = ds[var].sel(lead=lead) - ds[f"era5_{var}"].sel(lead=lead)
+        else:
+            if name not in ds:
+                raise KeyError(f"{name} not in this run")
+            da = ds[name].sel(lead=lead)
+        if float(ds.lat[0]) < float(ds.lat[-1]):            # always north → south for the canvas
+            da = da.isel(lat=slice(None, None, -1))
+        v = da.values.astype(np.float64)
+        nd = 2 if var == "tp_mm" else 1
+        vals = np.where(np.isfinite(v), np.round(v, nd), np.nan)
+        return {"var": var, "source": source, "lead": int(lead), "units": LAYERS.get(var, {}).get("units", ""),
+                "valid_time_utc": str(ds.valid_time.sel(lead=lead).values)[:16],
+                "valid_time_local": self.local(ds.valid_time.sel(lead=lead).values),
+                "lat_north": float(da.lat[0]), "lat_south": float(da.lat[-1]),
+                "lon_west": float(da.lon[0]), "lon_east": float(da.lon[-1]),
+                "nlat": int(da.sizes["lat"]), "nlon": int(da.sizes["lon"]),
+                "vmin": _r(np.nanmin(v), 2), "vmax": _r(np.nanmax(v), 2),
+                "values": [None if not np.isfinite(x) else x for x in vals.ravel().tolist()]}
+
+    def wind_vectors(self, lead: int, init: str | None = None, step: int = 8) -> list[dict]:
+        ds = self.open(init)
+        u, v = ds.u10.sel(lead=lead).values, ds.v10.sel(lead=lead).values
+        out = []
+        for i in range(0, ds.sizes["lat"], step):
+            for j in range(0, ds.sizes["lon"], step):
+                out.append({"lat": float(ds.lat[i]), "lon": float(ds.lon[j]), "u": _r(u[i, j]), "v": _r(v[i, j])})
+        return out
+
+    # ---------- point ----------
+    def inside(self, ds, lat, lon) -> bool:
+        return (float(ds.lat.min()) <= lat <= float(ds.lat.max())) and (float(ds.lon.min()) <= lon <= float(ds.lon.max()))
+
+    def point(self, lat: float, lon: float, init: str | None = None, from_h: int | None = None,
+              to_h: int | None = None) -> dict:
+        ds = self.open(init)
+        if not self.inside(ds, lat, lon):
+            return {"error": "outside_domain",
+                    "domain": {"lat": [float(ds.lat.min()), float(ds.lat.max())],
+                               "lon": [float(ds.lon.min()), float(ds.lon.max())]}}
+        p = ds.sel(lat=lat, lon=lon, method="nearest")
+        region = REGION_NAMES.get(int(p.region)) if "region" in p else None
+        rows = []
+        for k, lead in enumerate(ds.lead.values):
+            lead = int(lead)
+            if (from_h is not None and lead < from_h) or (to_h is not None and lead > to_h):
+                continue
+            q = p.sel(lead=lead)
+            wd = float(q.wind10_dir)
+            sector = int(((wd + 11.25) % 360) // 22.5)
+            row = {"lead_h": lead, "valid_time_local": self.local(q.valid_time.values),
+                   "valid_time_utc": str(q.valid_time.values)[:16],
+                   "kind": "initial_state_era5" if lead == 0 else "forecast",
+                   "t2m_c": _r(q.t2m_c), "rh2m_pct": _r(q.rh2m, 0), "wind10_speed_ms": _r(q.wind10_speed),
+                   "wind10_from_deg": _r(wd, 0), "wind10_from": COMPASS[sector], "wind10_from_vi": COMPASS_VI[sector],
+                   "tp_6h_mm": _r(q.tp_mm, 1), "msl_hpa": _r(q.msl_hpa)}
+            if lead > 0:
+                row["typical_error"] = self.typical_error(lead, region)
+            if "era5_t2m_c" in q:
+                row["era5"] = {"t2m_c": _r(q.era5_t2m_c), "wind10_speed_ms": _r(q.era5_wind10_speed),
+                               "tp_6h_mm": _r(q.era5_tp_mm, 1), "msl_hpa": _r(q.era5_msl_hpa)}
+            rows.append(row)
+        return {"init_time_utc": ds.attrs.get("init_time"), "model": ds.attrs.get("model"),
+                "grid_point": {"lat": float(p.lat), "lon": float(p.lon), "region": region,
+                               "elevation_m": _r(p.elevation_m, 0) if "elevation_m" in p else None},
+                "notes": ["tp_6h_mm = rain accumulated in the 6 hours ending at valid_time",
+                          "times: local = UTC+7", "typical_error = RMSE of the model on the 2026 test year"],
+                "series": rows}
+
+    @staticmethod
+    def typical_error(lead: int, region: str | None) -> dict:
+        i = min(max(lead // 6 - 1, 0), 11)
+        t = TYPICAL_RMSE["t2m_c"][i]
+        if region in T2M_REGION_RMSE:          # scale the domain curve to the region (ratio at +24 h / +72 h)
+            a, b = T2M_REGION_RMSE[region]
+            frac = min(max((lead - 24) / 48, 0), 1)
+            t = t * ((a / 0.77) * (1 - frac) + (b / 1.14) * frac)
+        w = (TYPICAL_RMSE["u10"][i] + TYPICAL_RMSE["v10"][i]) / 2
+        return {"t2m_c": round(t, 1), "wind_component_ms": round(w, 1)}
+
+    # ---------- storms (independent tracker: no ERA5 information used for the forecast track) ----------
+    def storms(self, init: str | None = None, source: str = "forecast", max_msl_hpa: float = 1002.0,
+               min_wind_ms: float = 12.0, link_km: float = 450.0) -> list[dict]:
+        ds = self.open(init)
+        pre = "era5_" if source == "era5" else ""
+        if f"{pre}msl_hpa" not in ds:
+            return []
+        lat, lon = ds.lat.values, ds.lon.values
+        res = abs(float(lat[1] - lat[0]))
+        win = max(3, int(round(2.0 / res)) | 1)                 # ~2° neighbourhood
+        cands = []
+        for lead in ds.lead.values:
+            p = ds[f"{pre}msl_hpa"].sel(lead=lead).values
+            w = ds[f"{pre}wind10_speed"].sel(lead=lead).values
+            wmax = maximum_filter(w, size=int(round(3.0 / res)))   # strongest wind within ~1.5°
+            mins = (p == minimum_filter(p, size=win, mode="nearest")) & (p <= max_msl_hpa) & (wmax >= min_wind_ms)
+            edge = int(round(1.0 / res))
+            mins[:edge] = mins[-edge:] = False; mins[:, :edge] = mins[:, -edge:] = False
+            for i, j in zip(*np.nonzero(mins)):
+                cands.append({"lead_h": int(lead), "lat": float(lat[i]), "lon": float(lon[j]),
+                              "msl_hpa": round(float(p[i, j]), 1), "max_wind_ms": round(float(wmax[i, j]), 1),
+                              "valid_time_local": self.local(ds.valid_time.sel(lead=lead).values)})
+        tracks: list[list[dict]] = []
+        for lead in sorted({c["lead_h"] for c in cands}):
+            for c in sorted([c for c in cands if c["lead_h"] == lead], key=lambda c: c["msl_hpa"]):
+                best, bd = None, link_km
+                for t in tracks:
+                    last = t[-1]
+                    if last["lead_h"] < lead and lead - last["lead_h"] <= 12:
+                        d = haversine_km(last["lat"], last["lon"], c["lat"], c["lon"])
+                        if d < bd and not any(x["lead_h"] == lead for x in t):
+                            best, bd = t, d
+                (best.append(c) if best is not None else tracks.append([c]))
+        out = []
+        for t in tracks:
+            if len(t) < 2:
+                continue
+            k = min(range(len(t)), key=lambda i: t[i]["msl_hpa"])
+            out.append({"source": source, "n_points": len(t), "min_msl_hpa": t[k]["msl_hpa"],
+                        "max_wind_ms": max(x["max_wind_ms"] for x in t), "points": t})
+        return sorted(out, key=lambda s: s["min_msl_hpa"])

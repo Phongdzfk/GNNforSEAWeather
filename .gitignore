@@ -71,3 +71,8 @@ outputs/
 *.npz
 data_manifest.json
 .pytest_cache/
+
+# Demo: secrets and forecast files
+.env
+demo/.env
+demo/data/

@@ -43,7 +43,20 @@ def test_cli_end_to_end(cfg):
           "--forecast-dir", str(out_fc), *a])
     ds = xr.open_dataset(next(out_fc.glob("forecast_*.nc")))
     assert {"t2m_c", "rh2m", "wind10_speed", "tp_mm", "msl_hpa"} <= set(ds.data_vars)
-    assert ds.sizes["lead"] == 8 and float(ds.rh2m.max()) <= 100
+    assert ds.sizes["lead"] == 9 and int(ds.lead[0]) == 0 and float(ds.rh2m.max()) <= 100   # lead 0 = initial state
+    ds.close()
+
+    # demo export: surface fields only, ERA5 truth alongside, several starts
+    out_demo = Path(cfg["paths"]["out"]) / "fc_demo"
+    main(["export-forecast", "--config", "smoke.yaml", "--ckpt", str(run / "best.pt"), "--split", "test",
+          "--forecast-dir", str(out_demo), "--start", "last2", "--fields", "surface", "--with-truth", *a])
+    files = sorted(out_demo.glob("forecast_*.nc"))
+    assert len(files) == 2
+    ds = xr.open_dataset(files[-1])
+    assert "t2m" not in ds and "z500" not in ds and {"t2m_c", "era5_t2m_c", "wind10_dir"} <= set(ds.data_vars)
+    np.testing.assert_allclose(ds.t2m_c.isel(lead=0), ds.era5_t2m_c.isel(lead=0))
+    assert "6 hours" in ds.attrs["tp_note"]
+    assert ds.region.dims == ("lat", "lon") and set(np.unique(ds.region.values)) <= {0, 1, 2}
 
 
 def test_metrics_basic():

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GraphCast-SEA · Dự báo thời tiết Đông Nam Á</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <strong>GraphCast-SEA</strong>
+    <span class="sub">Dự báo 72 giờ cho Đông Nam Á bằng mạng nơ-ron đồ thị</span>
+  </div>
+  <div class="controls">
+    <label>Phiên dự báo <select id="run"></select></label>
+    <label>Lớp <select id="layer"></select></label>
+    <label>Nguồn
+      <select id="source">
+        <option value="forecast">Dự báo (v3*)</option>
+        <option value="era5">ERA5 (thực tế)</option>
+        <option value="diff">Dự báo − ERA5</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" id="showStorms" checked> Bão / áp thấp</label>
+  </div>
+</header>
+
+<div class="banner" id="banner">Demo nghiên cứu: dự báo khởi tạo từ dữ liệu ERA5 lưu trữ, không phải bản tin chính thức.
+  Cảnh báo thiên tai chính thức: <a href="https://nchmf.gov.vn" target="_blank" rel="noopener">nchmf.gov.vn</a>.</div>
+
+<main>
+  <section id="mapwrap">
+    <div id="map"></div>
+    <div class="timebar">
+      <button id="play" title="Chạy">▶</button>
+      <input type="range" id="lead" min="0" max="12" step="1" value="4">
+      <span id="leadLabel"></span>
+    </div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <aside>
+    <nav class="tabs">
+      <button data-tab="point" class="active">Điểm</button>
+      <button data-tab="chat">Trợ lý thời tiết</button>
+      <button data-tab="about">Giới thiệu</button>
+    </nav>
+
+    <div class="tab" id="tab-point">
+      <p class="hint" id="pointHint">Bấm vào bản đồ hoặc tìm địa danh để xem dự báo 72 giờ.</p>
+      <form id="search"><input id="q" placeholder="Ví dụ: Đà Nẵng, Hạ Long, Bangkok"><button>Tìm</button></form>
+      <h3 id="pointTitle"></h3>
+      <canvas id="meteogram" height="220"></canvas>
+      <div id="pointTable"></div>
+    </div>
+
+    <div class="tab hidden" id="tab-chat">
+      <div id="messages"></div>
+      <div class="chips" id="chips">
+        <button>Ngày mai Hà Nội có mưa không?</button>
+        <button>Gió ở Đà Nẵng chiều mai mạnh không?</button>
+        <button>Có cơn bão nào đang hoạt động không?</button>
+        <button>Nhiệt độ ở TP.HCM 3 ngày tới?</button>
+      </div>
+      <form id="chatForm"><textarea id="chatInput" rows="2" placeholder="Hỏi về thời tiết 72 giờ tới…"></textarea><button>Gửi</button></form>
+    </div>
+
+    <div class="tab hidden" id="tab-about">
+      <h3>Về bản demo</h3>
+      <p>Mô hình <b>v3*</b> (14,8 triệu tham số) dự báo 41 biến khí quyển trên lưới 0,25° (31.959 điểm) cho
+        11°S–28,5°N, 92–142°E, mỗi bước 6 giờ, đến 72 giờ. Dữ liệu huấn luyện: ERA5 2015–2024 và ảnh hồng ngoại vệ tinh
+        địa tĩnh (GPM MERGIR).</p>
+      <p>Sai số điển hình trên năm kiểm thử 2026 (RMSE): nhiệt độ 2 m khoảng 0,8 °C ở +24 h và 1,1 °C ở +72 h;
+        mỗi thành phần gió 10 m khoảng 1,4 m/s ở +24 h và 2,2 m/s ở +72 h. Trên đất liền và vùng núi sai số lớn hơn trên biển.</p>
+      <p>Mô hình làm yếu bão mạnh (gió cực đại thấp hơn ERA5 khoảng 40% trong các ca đã xét) và không thấy hệ thống thời tiết
+        còn ở ngoài miền lúc khởi tạo.</p>
+      <p>Trợ lý thời tiết chỉ trả lời bằng số liệu lấy từ các file dự báo qua công cụ tra cứu; mỗi câu trả lời có mục
+        "Nguồn số liệu" liệt kê các lần tra cứu.</p>
+      <p class="muted" id="health"></p>
+    </div>
+  </aside>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

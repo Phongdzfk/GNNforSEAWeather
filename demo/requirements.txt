@@ -1,0 +1,9 @@
+# Demo server (Python 3.10+). The model itself is not needed: the demo reads exported forecast files.
+fastapi>=0.110
+uvicorn>=0.27
+openai>=1.40
+python-dotenv>=1.0
+numpy>=1.24
+scipy>=1.10
+xarray>=2023.1
+netCDF4>=1.6

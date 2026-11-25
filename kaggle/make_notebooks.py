@@ -248,6 +248,27 @@ NOTEBOOKS = {
             "import json\nfor c in json.load(open(glob.glob('/kaggle/working/*/maps/case.json')[0])):\n    print(c['start'], c['how'], [round(t['err_km']) for t in c['track']])",
         ],
     },
+    "05_export_demo": {
+        "title": "05 · Xuất dự báo cho demo (dashboard + chatbot)",
+        "intro": "GPU T4 ×1, Internet: Off, khoảng 10 phút. Xuất file `forecast_<init>.nc` (đơn vị vật lý, chỉ các trường bề mặt, "
+                 "kèm ERA5 cùng thời điểm để so sánh) cho thư mục `demo/data/forecasts`.\n"
+                 "**Input cần gắn:** output `00a` (stats), `00c` (cache val/test + climatology) và output notebook train có "
+                 "`v3_star_r12/best.pt`.\n\n"
+                 "Kết quả: `/kaggle/working/forecasts/*.nc` (mỗi file khoảng 10 MB). Tải về máy (Output → Download) rồi chép vào "
+                 "`demo/data/forecasts/` trong repo; thư mục này không đưa lên Git.",
+        "cells": [
+            "CKPT   = 'v3_star_r12/best.pt'\n"
+            "# Các lần khởi đầu (UTC): 'lastN' = N lần khởi đầu mới nhất còn đủ 72 h dữ liệu; thêm ngày giờ cụ thể, cách nhau bằng dấu phẩy.\n"
+            "#  - 2026-07-23T00: bão Noul;  2026-07-02T00: bão Maysak;  2026-08-21T18: bão vào từ biên phía đông (ca mô hình bỏ lỡ)\n"
+            "STARTS = 'last8,2026-07-23T00,2026-07-02T00,2026-08-21T18'",
+            "!wfsea export-forecast --config configs/v2.yaml --ckpt {CKPT} --split test --start {STARTS} "
+            "--fields surface --with-truth --forecast-dir /kaggle/working/forecasts eval.tb_policy=mask paths.scratch=/kaggle/tmp/c",
+            "import glob, os, xarray as xr\n"
+            "for f in sorted(glob.glob('/kaggle/working/forecasts/*.nc')):\n"
+            "    ds = xr.open_dataset(f)\n"
+            "    print(os.path.basename(f), f'{os.path.getsize(f)/1e6:.1f} MB', ds.attrs['init_time'], list(ds.data_vars)[:6], '...')",
+        ],
+    },
 }
 
 
