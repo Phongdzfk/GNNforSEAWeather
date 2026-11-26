@@ -30,12 +30,17 @@ function colour(v, sc) {
 }
 
 // ---------- map ----------
-const map = L.map("map", { zoomControl: true, worldCopyJump: false });
-map.fitBounds([[-11, 92], [28.5, 142]]);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png", {
-  attribution: "&copy; OpenStreetMap, &copy; CARTO", subdomains: "abcd", maxZoom: 10 }).addTo(map);
-const labels = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png",
-  { subdomains: "abcd", maxZoom: 10, pane: "shadowPane" }).addTo(map);
+const map = L.map("map", { zoomControl: true, worldCopyJump: false, zoomSnap: 0.25 });
+map.fitBounds([[-11, 92], [28.5, 142]], { padding: [10, 10] });
+// OpenStreetMap standard tiles (no API key); shown in grey so the forecast colours stand out.
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: "&copy; OpenStreetMap contributors", maxZoom: 10, className: "basemap" }).addTo(map);
+// Coastlines and borders drawn again above the forecast layer, so they stay visible.
+map.createPane("outline"); map.getPane("outline").style.zIndex = 450; map.getPane("outline").style.pointerEvents = "none";
+fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json").then((r) => r.json()).then((topo) =>
+  import("https://cdn.jsdelivr.net/npm/topojson-client@3/+esm").then((tj) =>
+    L.geoJSON(tj.mesh(topo, topo.objects.countries), { pane: "outline", interactive: false,
+      style: { color: "#33414f", weight: 0.8, opacity: 0.8 } }).addTo(map))).catch(() => {});
 L.rectangle([[-11, 92], [28.5, 142]], { color: "#12355b", weight: 1, fill: false, dashArray: "4 4" }).addTo(map);
 let pointMarker = null;
 
@@ -56,7 +61,7 @@ function drawGrid(g) {
     const i = Math.min(g.nlat - 1, Math.max(0, Math.round((g.lat_north - lat) / dLat)));
     for (let j = 0; j < W; j++) {
       const c = colour(g.values[i * g.nlon + j], sc), k = (r * W + j) * 4;
-      if (c) { img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 175; }
+      if (c) { img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 165; }
     }
   }
   ctx.putImageData(img, 0, 0);

@@ -1,4 +1,4 @@
-# v2* + multi-level mesh — used ONLY if ablation R passes its decision rule (see abl_multimesh.yaml).
+# v2* + multi-level mesh — NOT RUN: R is kept as an ablation (team decision 23/11/2026). Ready for future work.
 inherit: v2_star.yaml
 run_name: v2_star_mm
 graph:

@@ -1,8 +1,9 @@
 # Ablation R (Proposal 1): multi-level mesh on the A0 recipe (v2 size, 15 epochs, interleaved sampler).
 # Same 500 nodes; mesh_levels [1, 2, 4] adds 4° and 8° edges (3,734 → 4,852 mesh edges).
 # Compare paired with A0 = v2_short on val, both evaluated with tb_policy=mask and 120 starts.
-# Decision rule fixed BEFORE looking (project/RUN_PLAN.md): adopt in the final model only if, for t2m/u10/v10,
-#   Δ% at 48–72 h ≤ −2 % with the 95 % CI below 0, and Δ% at 6–24 h has its upper CI below +0.5 %.
+# Team decision (23/11/2026, before the run): R stays an ablation whatever the result — the final model v3* is
+# not retrained. "Clear gain" for the thesis text = t2m/u10/v10 Δ% at 48–72 h ≤ −2 % with the 95 % CI below 0;
+# if so, the multi-mesh final chain (v2_star_mm → v3_star_mm_r4 → v3_star_mm_r12, ≈38 GPU-h) is future work.
 inherit: v2.yaml
 run_name: abl_multimesh
 graph:
