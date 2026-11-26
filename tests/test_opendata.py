@@ -126,7 +126,7 @@ def test_evaluate_v4_with_aifs_boundary(cfg, monkeypatch):
     lo0, lo1 = float(c.lons.min()) - 1, float(c.lons.max()) + 1
     box = (np.ceil(la0 * 4) / 4, np.floor(la1 * 4) / 4, np.floor(lo0 * 4) / 4, np.ceil(lo1 * 4) / 4)
     fake = FakeClient(box, _value)
-    monkeypatch.setattr(AifsOpenData, "client", property(lambda self: fake))
+    monkeypatch.setattr(AifsOpenData, "client", property(lambda self: fake))   # replaces every mirror
 
     a = _cfg_args(cfg) + ["run_name=t_bnd", "train.epochs=1", "boundary.width_deg=0.5"]
     main(["train", "--config", "smoke.yaml", *a])

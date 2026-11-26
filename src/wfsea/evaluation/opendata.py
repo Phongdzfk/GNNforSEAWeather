@@ -122,20 +122,35 @@ class AifsOpenData:
 
     name = "aifs_open"
 
+    # Mirrors of ECMWF Open Data, tried in this order. The client's own default is 500 retries 120 s apart
+    # (hours of waiting on a 503); here each mirror gets a few quick retries before the next one is tried.
+    SOURCES = ("aws", "azure", "google")
+
     def __init__(self, lats, lons, channels, cache_dir, step_hours: int = 6, model: str = "aifs-single",
-                 source: str = "aws", retries: int = 3, client=None):
+                 sources=SOURCES, retries: int = 2, client=None):
         self.lats, self.lons = np.asarray(lats, float), np.asarray(lons, float)
         self.channels = [tuple(c) for c in channels]
         self.cache_dir = Path(cache_dir); self.cache_dir.mkdir(parents=True, exist_ok=True)
-        self.step, self.model, self.source, self.retries = int(step_hours), model, source, retries
+        self.step, self.model, self.retries = int(step_hours), model, retries
+        self.sources = tuple(sources)
         self._client = client
+        self._clients = {}
 
     @property
     def client(self):
-        if self._client is None:
-            from ecmwf.opendata import Client
-            self._client = Client(source=self.source, model=self.model, resol="0p25")
+        """Injected client (tests) or None."""
         return self._client
+
+    def clients(self):
+        if self.client is not None:
+            yield "injected", self.client
+            return
+        from ecmwf.opendata import Client
+        for src in self.sources:
+            if src not in self._clients:
+                self._clients[src] = Client(source=src, model=self.model, resol="0p25",
+                                            maximum_retries=3, retry_after=10)
+            yield src, self._clients[src]
 
     def path(self, init_time, n_steps) -> Path:
         return self.cache_dir / f"{str(np.datetime64(init_time, 'h')).replace(':', '')}_{n_steps}.npy"
@@ -155,16 +170,22 @@ class AifsOpenData:
             for kind, extra in (("pl", dict(levtype="pl", levelist=levels, param=pl)),
                                 ("sfc", dict(levtype="sfc", param=sfc))):
                 f = Path(td) / f"{kind}.grib2"
-                for attempt in range(self.retries):
-                    try:
-                        self.client.retrieve(date=date, time=hour, step=steps, stream="oper", type="fc",
-                                             target=str(f), **extra)
+                ok, errors = False, []
+                for src, client in self.clients():
+                    for attempt in range(self.retries):
+                        try:
+                            client.retrieve(date=date, time=hour, step=steps, stream="oper", type="fc",
+                                            target=str(f), **extra)
+                            ok = True
+                            break
+                        except Exception as e:                     # network error, 503, missing file
+                            errors.append(f"{src}: {type(e).__name__}: {str(e)[:120]}")
+                            time.sleep(3 * (attempt + 1))
+                    if ok:
                         break
-                    except Exception as e:                         # network / missing file
-                        if attempt == self.retries - 1:
-                            print(f"[aifs_open] {date} {hour:02d}z {kind}: {type(e).__name__}: {e}", flush=True)
-                            return None
-                        time.sleep(5 * (attempt + 1))
+                if not ok:
+                    print(f"[aifs_open] {date} {hour:02d}z {kind}: failed on all mirrors: {errors}", flush=True)
+                    return None
                 files.append(f)
             arr = decode_grib(files, self.lats, self.lons, self.channels, steps)
         np.save(p, arr.astype(np.float16))
