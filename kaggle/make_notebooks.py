@@ -269,6 +269,49 @@ NOTEBOOKS = {
             "    print(os.path.basename(f), f'{os.path.getsize(f)/1e6:.1f} MB', ds.attrs['init_time'], list(ds.data_vars)[:6], '...')",
         ],
     },
+    "06_boundary_aifs": {
+        "title": "06 · v4* với biên thật từ dự báo AIFS (ECMWF Open Data)",
+        "intro": "**GPU T4 ×1, Internet: On** (bắt buộc), khoảng 2–4 giờ (phần lớn là tải dữ liệu).\n"
+                 "v4* được huấn luyện với dải biên 2° lấy từ ERA5 tương lai (không có khi dự báo thật). Notebook này thay dải biên "
+                 "bằng **dự báo AIFS Single** (có thật ở mọi thời điểm khởi tạo) để đo phần cải thiện dùng được trong thực tế.\n"
+                 "**Input cần gắn:** output `00a` (stats), `00c` (cache val/test + climatology) và output notebook train có `v4_star/best.pt`.\n\n"
+                 "Kết quả: `/kaggle/working/v4_star/eval_mask_bnd-aifs/` (gửi thư mục này) và cache AIFS `/kaggle/working/aifs_open/` (~4 GB, không cần tải về).",
+        "cells": [
+            "!pip install -q ecmwf-opendata eccodes\n"
+            "CKPT     = 'v4_star/best.pt'\n"
+            "N_STARTS = 120     # cùng 120 lần khởi đầu như các đánh giá test khác (giảm còn 60 nếu tải quá chậm)\n"
+            "AIFS_DIR = '/kaggle/working/aifs_open'\n"
+            "COMMON   = f'eval.split=test eval.n_starts={N_STARTS} eval.boundary_cache={AIFS_DIR} paths.scratch=/kaggle/tmp/c'",
+            "# 1) Thử 1 lần khởi đầu trước (khoảng 1–2 phút): kiểm tra tải được, đủ kênh và giá trị hợp lý so với ERA5.\n"
+            "import numpy as np, time, glob\n"
+            "from wfsea.config import load_config\n"
+            "from wfsea.data.memmap import open_cache\n"
+            "from wfsea.cli import _ensure_cache\n"
+            "from wfsea.data.stats import load_stats\n"
+            "from wfsea.evaluation.opendata import AifsOpenData, coverage\n"
+            "cfg = load_config('configs/v2.yaml', ['paths.scratch=/kaggle/tmp/c'])\n"
+            "cache = open_cache(_ensure_cache(cfg, 'test', build=False))\n"
+            "src = AifsOpenData(cache.lats, cache.lons, cache.channels, AIFS_DIR)\n"
+            "t0 = int(cache.valid_starts(n_future=12)[len(cache.valid_starts(n_future=12)) // 2])\n"
+            "tic = time.time(); a = src(cache.times[t0], 12); print(f'tải + giải mã: {time.time()-tic:.0f} s')\n"
+            "cov = coverage(a, cache.channels); print('kênh thiếu:', {k: v for k, v in cov.items() if v < 0.999} or 'không có')\n"
+            "from wfsea.data.stats import load_stats\n"
+            "from wfsea.cli import _stats_dir\n"
+            "stats = load_stats(_stats_dir(cfg))\n"
+            "truth = stats.denorm(np.asarray(cache.mm['state'][t0 + 1], np.float32), cache.channels)\n"
+            "names = [v if l is None else f'{v}{l}' for v, l in cache.channels]\n"
+            "for n in ['t2m', 'u10', 'msl', 'z500', 't850', 'q850', 'tp']:\n"
+            "    i = names.index(n); print(f'{n:5s} AIFS+6h − ERA5: RMSE = {np.sqrt(np.nanmean((a[0, :, i] - truth[:, i])**2)):.4g}')",
+            "# 2) Tải AIFS cho tất cả lần khởi đầu (song song 4 luồng; chạy lại được, file đã có sẽ bỏ qua)\n"
+            "!wfsea fetch-boundary --config configs/v2.yaml {COMMON}",
+            "# 3) Đánh giá v4* với dải biên AIFS (chấm trên nội miền như v4* gốc); kèm luôn AIFS đầy đủ 41 kênh để so sánh\n"
+            "!wfsea evaluate --config configs/v2.yaml --ckpt {CKPT} eval.tb_policy=mask eval.boundary_source=aifs_open \"eval.external=[aifs_open]\" {COMMON}",
+            "import pandas as pd\n"
+            "d = pd.read_csv('/kaggle/working/v4_star/eval_mask_bnd-aifs/summary_rmse.csv')\n"
+            "display(d.query(\"channel in ['t2m','u10','v10','msl','z500']\")[['model','channel','24','48','72']])\n"
+            "print(open('/kaggle/working/v4_star/eval_mask_bnd-aifs/eval_config.json').read())",
+        ],
+    },
 }
 
 

@@ -291,6 +291,32 @@ def main(argv=None):
         # on Kaggle a GPU session must never spend hours building a cache → caches must be attached
         train(cfg, _ensure_cache(cfg, "train", build=not ON_KAGGLE), _ensure_cache(cfg, "val", build=not ON_KAGGLE))
 
+    elif cmd == "fetch-boundary":
+        # Pre-download the AIFS Open Data forecasts for the evaluation starts (parallel), so `evaluate`
+        # with eval.boundary_source=aifs_open only reads the cache.
+        from concurrent.futures import ThreadPoolExecutor
+        import numpy as np
+        from wfsea.data.memmap import open_cache
+        from wfsea.evaluation.opendata import AifsOpenData, coverage
+        from wfsea.evaluation.rollout import evenly_spaced_starts
+        split = cfg["eval"]["split"] if args.split == "train" else args.split
+        cache = open_cache(_ensure_cache(cfg, split, build=not ON_KAGGLE))
+        e = cfg["eval"]
+        src = AifsOpenData(cache.lats, cache.lons, cache.channels,
+                           e.get("boundary_cache") or Path(cfg["paths"]["scratch"]) / "aifs_open")
+        starts = evenly_spaced_starts(cache.valid_starts(n_future=e["n_steps"]), e["n_starts"])
+        times = [cache.times[t] for t in starts]
+        ok = []
+        with ThreadPoolExecutor(int(e.get("fetch_workers", 4))) as ex:
+            for t, p in zip(times, ex.map(lambda t: src.fetch(t, e["n_steps"]), times)):
+                print(f"[fetch] {str(t)[:16]} {'ok' if p else 'MISSING'}", flush=True)
+                ok.append(p is not None)
+        print(f"[fetch] {sum(ok)}/{len(ok)} starts cached in {src.cache_dir}")
+        if any(ok):
+            first = np.load(next(p for p in (src.path(t, e["n_steps"]) for t in times) if p.exists()))
+            cov = coverage(first.astype(np.float32), cache.channels)
+            print("[fetch] channel coverage of the first start:",
+                  {k: round(v, 2) for k, v in cov.items() if v < 0.999} or "all channels complete")
     elif cmd in ("evaluate", "export-forecast", "bench", "maps"):
         import torch
         from wfsea.data.memmap import open_cache
@@ -349,20 +375,36 @@ def main(argv=None):
             from wfsea.evaluation.runner import evaluate
             e = cfg["eval"]
             externals = {}
+            aifs_cache = e.get("boundary_cache") or Path(cfg["paths"]["scratch"]) / "aifs_open"
             for name in e.get("external") or []:
-                from wfsea.constants import channel_name
-                from wfsea.evaluation.external import ExternalForecast
-                externals[name] = ExternalForecast(name, cache.lats, cache.lons,
-                                                   [channel_name(v, l) for v, l in cache.channels],
-                                                   cache_dir=Path(cfg["paths"]["scratch"]) / "external")
+                if name == "aifs_open":
+                    from wfsea.evaluation.opendata import AifsOpenData
+                    externals[name] = AifsOpenData(cache.lats, cache.lons, cache.channels, aifs_cache)
+                else:
+                    from wfsea.constants import channel_name
+                    from wfsea.evaluation.external import ExternalForecast
+                    externals[name] = ExternalForecast(name, cache.lats, cache.lons,
+                                                       [channel_name(v, l) for v, l in cache.channels],
+                                                       cache_dir=Path(cfg["paths"]["scratch"]) / "external")
                 print(f"[eval] external benchmark: {name}", flush=True)
+            bsrc_name = (e.get("boundary_source") or "era5").lower()
+            boundary_source = None
+            if bsrc_name == "aifs_open":
+                if not bmask.any():
+                    raise SystemExit("eval.boundary_source=aifs_open needs a checkpoint trained with boundary forcing (v4*)")
+                from wfsea.evaluation.opendata import AifsOpenData
+                boundary_source = AifsOpenData(cache.lats, cache.lons, cache.channels, aifs_cache)
+                print(f"[eval] boundary band forced with AIFS Open Data (cache {aifs_cache})", flush=True)
+            elif bsrc_name != "era5":
+                raise SystemExit(f"unknown eval.boundary_source {bsrc_name!r} (era5 | aifs_open)")
             evaluate({mcfg.get("model", {}).get("name", "gnn"): model}, spec, cache, stats, clim,
-                     out / (mcfg.get("run_name") or cfg["run_name"]) / (f"eval_{e['tb_policy']}" + (f"_int{sw:g}" if score_mask is not None else "")),
+                     out / (mcfg.get("run_name") or cfg["run_name"]) / (f"eval_{e['tb_policy']}" + (f"_int{sw:g}" if score_mask is not None else "")
+                          + ("_bnd-aifs" if boundary_source is not None else "")),
                      e["n_starts"], e["n_steps"], e["tb_policy"],
                      tuple(e["regions"]), device,
                      {"checkpoint": args.ckpt, "n_params": ck.get("n_params"), "git_commit": ck.get("git_commit"),
                       "run_name": mcfg.get("run_name"), "external": list(externals)}, bmask=bmask,
-                     externals=externals, score_mask=score_mask)
+                     externals=externals, score_mask=score_mask, boundary_source=boundary_source)
         else:
             import numpy as np
             from wfsea.inference.export import export_forecast
