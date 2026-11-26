@@ -5,13 +5,13 @@ future does not exist when forecasting, so v4*+ERA5 is only an upper bound. An o
 takes its lateral boundaries from a global forecast; here that forecast is ECMWF's AIFS Single, which is
 published every 6 h with all 7 of our pressure levels and all 5 upper-air variables (z via gh, t, q, u, v).
 
-Source: ECMWF Open Data replicated on AWS (bucket `ecmwf-forecasts`, AIFS Single since Feb 2025), read with
-the official client `ecmwf-opendata` and decoded with `eccodes` (pip install ecmwf-opendata eccodes).
-Kaggle: needs Internet ON. Each init is downloaded once (global GRIB, ~0.5 GB), cropped to our grid and
-cached as float16 .npy (~32 MB), then the GRIB is deleted.
+Source: ECMWF Open Data replicated on AWS (bucket `ecmwf-forecasts`, AIFS Single since Feb 2025; Google
+Cloud mirror as fallback), read with merged HTTP range requests (`HttpOpenData`) and decoded with `eccodes`
+(pip install eccodes). Kaggle: needs Internet ON. Each init is downloaded once (only the needed global
+fields), cropped to our grid and cached as float32 .npy (~63 MB), then the GRIB is deleted.
 
-Conversions to our channels: gh (m) × g → z (m² s⁻²); tp is accumulated from step 0 (m) → 6-h total =
-tp(step) − tp(step − 6 h); everything else is already in our units (K, kg/kg, m/s, Pa).
+Conversions to our channels: gh (m) × g → z (m² s⁻²); tp is accumulated from step 0 (AIFS: kg m⁻² = mm → m)
+→ 6-h total = tp(step) − tp(step − 6 h); everything else is already in our units (K, kg/kg, m/s, Pa).
 """
 from __future__ import annotations
 
@@ -100,6 +100,9 @@ def decode_grib(path, lats, lons, channels, steps_h) -> np.ndarray:
                     miss = eccodes.codes_get(gid, "missingValue")
                     vals[vals == miss] = np.nan
                     if sn == "tp":
+                        units = str(eccodes.codes_get(gid, "units")).replace(" ", "")
+                        if units in ("kgm**-2", "kgm-2", "mm"):     # AIFS gives kg m⁻² (= mm); ERA5 uses m
+                            vals = vals / 1000.0
                         tp_acc[step] = vals.ravel()
                         continue
                     if sn == "gh":
@@ -116,18 +119,86 @@ def decode_grib(path, lats, lons, channels, steps_h) -> np.ndarray:
     return out
 
 
+MIRRORS = {"aws": "https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com",
+           "google": "https://storage.googleapis.com/ecmwf-open-data"}
+
+
+def merge_ranges(entries, max_gap=8 * 2**20):
+    """[(offset, length)] → fewer (start, end) byte spans; fields closer than `max_gap` are fetched together
+    (the bytes between them are whole GRIB messages that the decoder simply skips)."""
+    spans = []
+    for off, ln in sorted(entries):
+        if spans and off - spans[-1][1] <= max_gap:
+            spans[-1][1] = max(spans[-1][1], off + ln)
+        else:
+            spans.append([off, off + ln])
+    return [tuple(x) for x in spans]
+
+
+class HttpOpenData:
+    """Minimal ECMWF Open Data reader: one index request + a few merged range requests per forecast step.
+    The official client sends one range request per field (~500 per init), which makes S3 answer
+    503 SlowDown; merging keeps it to a handful. Retries back off exponentially on 5xx / connection errors."""
+
+    def __init__(self, base_url: str, model="aifs-single", resol="0p25", stream="oper", session=None,
+                 max_tries=6, backoff=2.0):
+        import requests
+        self.base, self.model, self.resol, self.stream = base_url.rstrip("/"), model, resol, stream
+        self.http = session or requests.Session()
+        self.max_tries, self.backoff = max_tries, backoff
+
+    def url(self, date, hour, step, ext):
+        d = f"{date}{hour:02d}0000"
+        return f"{self.base}/{date}/{hour:02d}z/{self.model}/{self.resol}/{self.stream}/{d}-{step}h-{self.stream}-fc.{ext}"
+
+    def _get(self, url, headers=None):
+        last = None
+        for k in range(self.max_tries):
+            try:
+                r = self.http.get(url, headers=headers or {}, timeout=120)
+                if r.status_code in (200, 206):
+                    return r.content
+                if r.status_code in (403, 404):
+                    raise FileNotFoundError(f"{r.status_code} {url}")
+                last = f"HTTP {r.status_code}"
+            except FileNotFoundError:
+                raise
+            except Exception as e:                                # connection reset, timeout
+                last = f"{type(e).__name__}: {e}"
+            time.sleep(min(self.backoff * 2 ** k, 60))
+        raise ConnectionError(f"{url}: {last}")
+
+    def retrieve(self, date, time, step, stream, type, target, levtype, param, levelist=None):
+        import json
+        want_lev = {str(int(l)) for l in (levelist or [])}
+        with open(target, "wb") as out:
+            for s in step:
+                lines = self._get(self.url(date, int(time), s, "index")).decode().splitlines()
+                entries = []
+                for ln in lines:
+                    if not ln.strip():
+                        continue
+                    e = json.loads(ln)
+                    if e.get("levtype") != levtype or e.get("param") not in param:
+                        continue
+                    if levtype == "pl" and str(e.get("levelist")) not in want_lev:
+                        continue
+                    entries.append((int(e["_offset"]), int(e["_length"])))
+                if not entries:
+                    raise FileNotFoundError(f"no requested fields in index of step {s}")
+                for a, b in merge_ranges(entries):
+                    out.write(self._get(self.url(date, int(time), s, "grib2"), {"Range": f"bytes={a}-{b - 1}"}))
+
+
 class AifsOpenData:
     """Callable like ExternalForecast: (init_time, n_steps) → (n_steps, G, C) physical, NaN where missing;
-    None if the init could not be fetched. Cached per init as float16 .npy in `cache_dir`."""
+    None if the init could not be fetched. Cached per init as float32 .npy in `cache_dir`
+    (float16 overflows for msl and high-level geopotential)."""
 
     name = "aifs_open"
 
-    # Mirrors of ECMWF Open Data, tried in this order. The client's own default is 500 retries 120 s apart
-    # (hours of waiting on a 503); here each mirror gets a few quick retries before the next one is tried.
-    SOURCES = ("aws", "azure", "google")
-
     def __init__(self, lats, lons, channels, cache_dir, step_hours: int = 6, model: str = "aifs-single",
-                 sources=SOURCES, retries: int = 2, client=None):
+                 sources=("aws", "google"), retries: int = 2, client=None):
         self.lats, self.lons = np.asarray(lats, float), np.asarray(lons, float)
         self.channels = [tuple(c) for c in channels]
         self.cache_dir = Path(cache_dir); self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -145,15 +216,13 @@ class AifsOpenData:
         if self.client is not None:
             yield "injected", self.client
             return
-        from ecmwf.opendata import Client
         for src in self.sources:
             if src not in self._clients:
-                self._clients[src] = Client(source=src, model=self.model, resol="0p25",
-                                            maximum_retries=3, retry_after=10)
+                self._clients[src] = HttpOpenData(MIRRORS[src], model=self.model)
             yield src, self._clients[src]
 
     def path(self, init_time, n_steps) -> Path:
-        return self.cache_dir / f"{str(np.datetime64(init_time, 'h')).replace(':', '')}_{n_steps}.npy"
+        return self.cache_dir / f"{str(np.datetime64(init_time, 'h')).replace(':', '')}_{n_steps}_v2.npy"
 
     def fetch(self, init_time, n_steps: int) -> Path | None:
         p = self.path(init_time, n_steps)
@@ -178,9 +247,12 @@ class AifsOpenData:
                                             target=str(f), **extra)
                             ok = True
                             break
-                        except Exception as e:                     # network error, 503, missing file
-                            errors.append(f"{src}: {type(e).__name__}: {str(e)[:120]}")
-                            time.sleep(3 * (attempt + 1))
+                        except FileNotFoundError as e:             # not on this mirror: try the next one
+                            errors.append(f"{src}: {str(e)[:150]}")
+                            break
+                        except Exception as e:                     # network error after the backoff
+                            errors.append(f"{src}: {type(e).__name__}: {str(e)[:150]}")
+                            time.sleep(5 * (attempt + 1))
                     if ok:
                         break
                 if not ok:
@@ -188,7 +260,7 @@ class AifsOpenData:
                     return None
                 files.append(f)
             arr = decode_grib(files, self.lats, self.lons, self.channels, steps)
-        np.save(p, arr.astype(np.float16))
+        np.save(p, arr.astype(np.float32))
         return p
 
     def __call__(self, init_time, n_steps: int) -> np.ndarray | None:

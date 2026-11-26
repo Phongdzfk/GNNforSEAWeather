@@ -10,7 +10,7 @@ import pytest
 eccodes = pytest.importorskip("eccodes")
 
 from wfsea.cli import main  # noqa: E402
-from wfsea.evaluation.opendata import G0, AifsOpenData, decode_grib  # noqa: E402
+from wfsea.evaluation.opendata import G0, AifsOpenData, HttpOpenData, decode_grib, merge_ranges  # noqa: E402
 
 PARAM_ID = {"gh": 156, "t": 130, "q": 133, "u": 131, "v": 132, "2t": 167, "2d": 168, "10u": 165, "10v": 166,
             "msl": 151, "tp": 228}
@@ -18,7 +18,7 @@ SFC_LEVEL = {"2t": ("heightAboveGround", 2), "2d": ("heightAboveGround", 2), "10
              "10v": ("heightAboveGround", 10), "msl": ("surface", 0), "tp": ("surface", 0)}
 
 
-def write_msg(fh, short, lev, step, vals, la0, la1, lo0, lo1, d=0.25):
+def write_msg(fh, short, lev, step, vals, la0, la1, lo0, lo1, d=0.25, tp_pid=228):
     g = eccodes.codes_grib_new_from_samples("GRIB2")
     nj, ni = vals.shape
     for k, v in dict(gridType="regular_ll", Ni=ni, Nj=nj, latitudeOfFirstGridPointInDegrees=la0,
@@ -36,7 +36,7 @@ def write_msg(fh, short, lev, step, vals, la0, la1, lo0, lo1, d=0.25):
         eccodes.codes_set(g, "startStep", 0); eccodes.codes_set(g, "endStep", step)
     else:
         eccodes.codes_set(g, "step", step)
-    eccodes.codes_set(g, "paramId", PARAM_ID[short])
+    eccodes.codes_set(g, "paramId", tp_pid if short == "tp" else PARAM_ID[short])
     eccodes.codes_set_values(g, vals.ravel().astype(float))
     eccodes.codes_write(g, fh); eccodes.codes_release(g)
 
@@ -167,3 +167,68 @@ def test_rollout_forces_band_with_source(cfg):
     from wfsea.data.features import InputSpec
     out = rollout(Const(), c, InputSpec(n_dyn=c.C, n_static=2), t0, 2, "persist", "cpu", bm, src)
     assert np.allclose(out[:, bm, 1:], 1.0) and np.allclose(out[:, ~bm, :], 7.0) and np.allclose(out[:, bm, 0], 7.0)
+
+
+def test_tp_in_kg_per_m2_is_converted(tmp_path):
+    """AIFS writes tp in kg m⁻² (= mm); ERA5 and the model use m."""
+    lats = np.arange(1.0, -0.01, -0.25); lons = np.arange(100.0, 101.01, 0.25)
+    v = np.full((9, 13), 2.0)                            # 2 mm accumulated by +6 h
+    with open(tmp_path / "tp.grib2", "wb") as fh:
+        write_msg(fh, "tp", None, 6, v, 2.0, 0.0, 99.0, 102.0, tp_pid=228228)
+    a = decode_grib(tmp_path / "tp.grib2", lats, lons, [("tp", None)], [6])
+    np.testing.assert_allclose(a, 0.002, rtol=1e-4)
+
+
+def test_merge_ranges():
+    assert merge_ranges([(100, 10), (0, 10), (12, 5)], max_gap=4) == [(0, 17), (100, 110)]
+    assert merge_ranges([(0, 10), (12, 5)], max_gap=1) == [(0, 10), (12, 17)]
+
+
+def test_http_opendata_merges_requests_and_retries(tmp_path):
+    """Index + merged range requests on a fake server; a 503 SlowDown is retried; output decodes correctly."""
+    box = (5.0, -1.0, 98.0, 106.0)
+    fake = FakeClient(box, _value)
+    files = {}
+    for s in (6, 12):
+        msgs, index, off = b"", [], 0
+        for p, lev in [("gh", 850), ("t", 850), ("gh", 500), ("w", 850), ("2t", None)]:
+            tmp = tmp_path / "one.grib2"
+            if p == "w":                                   # a field we do not ask for, in between
+                with open(tmp, "wb") as fh:
+                    write_msg(fh, "t", 700, s, np.zeros((25, 33)), *box)
+            else:
+                fake.retrieve("20260723", 0, [s], "oper", "fc", str(tmp),
+                              levtype="pl" if lev else "sfc", param=[p], levelist=[lev] if lev else None)
+            b = tmp.read_bytes()
+            index.append(json.dumps({"levtype": "pl" if lev else "sfc", "param": p if p != "w" else "t",
+                                     "levelist": str(lev if p != "w" else 700), "_offset": off, "_length": len(b)}))
+            msgs += b; off += len(b)
+        files[s] = (msgs, "\n".join(index))
+
+    class Resp:
+        def __init__(self, code, content=b""):
+            self.status_code, self.content = code, content
+
+    class Session:
+        calls = []
+        def get(self, url, headers=None, timeout=None):
+            self.calls.append((url, dict(headers or {})))
+            if len(self.calls) == 1:
+                return Resp(503, b"<Error><Code>SlowDown</Code></Error>")
+            step = int(url.rsplit("-", 3)[1][:-1])
+            msgs, index = files[step]
+            if url.endswith(".index"):
+                return Resp(200, index.encode())
+            a, b = map(int, headers["Range"][6:].split("-"))
+            return Resp(206, msgs[a:b + 1])
+
+    sess = Session()
+    http = HttpOpenData("https://example.invalid", session=sess, backoff=0.0)
+    assert http.url("20260723", 0, 6, "index").endswith("/20260723/00z/aifs-single/0p25/oper/20260723000000-6h-oper-fc.index")
+    lats = np.arange(3.0, -0.01, -0.25); lons = np.arange(100.0, 102.01, 0.25)
+    src = AifsOpenData(lats, lons, [("z", 850), ("t", 850), ("z", 500), ("t2m", None)], tmp_path / "c", client=http)
+    a = src("2026-07-23T00", 2)
+    rng = [c for c in sess.calls if "Range" in c[1]]
+    assert len(rng) == 4                                   # pl + sfc for 2 steps: one merged range each
+    np.testing.assert_allclose(a[1, :, 0], (1500 + 0.001 * np.repeat(lats, len(lons))) * G0, rtol=1e-4)
+    assert np.isfinite(a).all() and a.dtype == np.float32

@@ -277,12 +277,12 @@ NOTEBOOKS = {
                  "**Input cần gắn:** output `00a` (stats), `00c` (cache val/test + climatology) và output notebook train có `v4_star/best.pt`.\n\n"
                  "Kết quả: `/kaggle/working/v4_star/eval_mask_bnd-aifs/` (gửi thư mục này) và cache AIFS `/kaggle/working/aifs_open/` (~4 GB, không cần tải về).",
         "cells": [
-            "!pip install -q ecmwf-opendata eccodes\n"
+            "!pip install -q eccodes\n"
             "CKPT     = 'v4_star/best.pt'\n"
             "N_STARTS = 120     # cùng 120 lần khởi đầu như các đánh giá test khác (giảm còn 60 nếu tải quá chậm)\n"
             "AIFS_DIR = '/kaggle/working/aifs_open'\n"
-            "COMMON   = f'eval.split=test eval.n_starts={N_STARTS} eval.boundary_cache={AIFS_DIR} paths.scratch=/kaggle/tmp/c'",
-            "# 1) Thử 1 lần khởi đầu trước (khoảng 1–2 phút): kiểm tra tải được, đủ kênh và giá trị hợp lý so với ERA5.\n"
+            "COMMON   = f'eval.split=test eval.n_starts={N_STARTS} eval.boundary_cache={AIFS_DIR} eval.fetch_workers=3 paths.scratch=/kaggle/tmp/c'",
+            "# 1) Thử 1 lần khởi đầu trước (khoảng 1 phút): kiểm tra tải được, đủ kênh và giá trị hợp lý so với ERA5.\n"
             "import numpy as np, time, glob\n"
             "from wfsea.config import load_config\n"
             "from wfsea.data.memmap import open_cache\n"
