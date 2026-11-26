@@ -93,10 +93,12 @@ async function getJSON(url, opts) {
 }
 
 function lead() { return state.leads[state.leadIdx]; }
+// query string helper: never sends init=null (the server then uses the latest run)
+function qs(obj) { const p = new URLSearchParams(); for (const [k, v] of Object.entries(obj)) if (v !== null && v !== undefined) p.set(k, v); return p.toString(); }
 
 async function refreshMap() {
   if (!state.init) return;
-  const q = new URLSearchParams({ var: state.layer, lead: lead(), init: state.init, source: state.source });
+  const q = qs({ var: state.layer, lead: lead(), init: state.init, source: state.source });
   try {
     const g = await getJSON(`/api/grid?${q}`);
     drawGrid(g);
@@ -110,7 +112,7 @@ async function refreshArrows() {
   if (state.arrows) { map.removeLayer(state.arrows); state.arrows = null; }
   if (state.layer !== "wind10_speed" || state.source === "diff") return;
   const step = map.getZoom() >= 7 ? 4 : map.getZoom() >= 6 ? 6 : 10;
-  const { vectors } = await getJSON(`/api/wind?lead=${lead()}&init=${state.init}&step=${step}`);
+  const { vectors } = await getJSON(`/api/wind?${qs({ lead: lead(), init: state.init, step })}`);
   state.arrows = L.layerGroup(vectors.filter((v) => v.u !== null).map((v) => {
     const spd = Math.hypot(v.u, v.v), deg = (Math.atan2(v.u, v.v) * 180) / Math.PI;   // direction the wind blows TO
     const len = 8 + Math.min(spd, 25) * 0.8;
@@ -123,10 +125,11 @@ async function refreshStorms() {
   if (state.storms) { map.removeLayer(state.storms); state.storms = null; }
   if (!$("showStorms").checked) return;
   const grp = L.layerGroup();
-  const sources = state.source === "forecast" ? ["forecast"] : ["forecast", "era5"];
+  const run = state.runs.find((r) => r.init_time_utc === state.init);
+  const sources = run && run.has_era5 ? ["forecast", "era5"] : ["forecast"];   // ERA5 track (grey, dashed) for comparison
   for (const src of sources) {
     let res;
-    try { res = await getJSON(`/api/storms?init=${state.init}&source=${src}`); } catch { continue; }
+    try { res = await getJSON(`/api/storms?${qs({ init: state.init, source: src })}`); } catch { continue; }
     for (const s of res.storms) {
       const pts = s.points.map((p) => [p.lat, p.lon]);
       L.polyline(pts, { color: src === "era5" ? "#555" : "#b00020", weight: 2.5, dashArray: src === "era5" ? "5 5" : null }).addTo(grp);
@@ -150,7 +153,7 @@ function fmtLocal(s) { // "2026-10-21 07:00" → "07:00 21/10"
 async function showPoint(lat, lon, name) {
   switchTab("point");
   try {
-    const p = await getJSON(`/api/point?lat=${lat}&lon=${lon}&init=${state.init}`);
+    const p = await getJSON(`/api/point?${qs({ lat: lat.toFixed(3), lon: lon.toFixed(3), init: state.init })}`);
     state.point = { lat, lon, name };
     if (pointMarker) map.removeLayer(pointMarker);
     pointMarker = L.marker([lat, lon]).addTo(map);
@@ -190,7 +193,10 @@ function drawTable(rows) {
   $("pointTable").innerHTML = `<table>${h}${b}</table><p class="muted">±°C: sai số điển hình (RMSE trên năm kiểm thử 2026), không phải khoảng chắc chắn.</p>`;
 }
 
-map.on("click", (e) => showPoint(e.latlng.lat, e.latlng.lng));
+map.on("click", (e) => {
+  if (!state.init) { $("pointHint").textContent = "Đang tải danh sách phiên dự báo, thử lại sau vài giây…"; return; }
+  showPoint(e.latlng.lat, e.latlng.lng);
+});
 $("search").addEventListener("submit", async (e) => {
   e.preventDefault();
   const g = await getJSON(`/api/geocode?q=${encodeURIComponent($("q").value)}`);
@@ -263,13 +269,14 @@ function selectRun(init) {
 }
 
 async function init() {
+  $("leadLabel").textContent = "Đang tải…";
   try {
     const { runs, layers } = await getJSON("/api/runs");
     state.runs = runs; state.layers = layers;
     $("layer").innerHTML = Object.entries(layers).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
     $("run").innerHTML = runs.map((r) => `<option value="${r.init_time_utc}">${fmtLocal(r.init_time_local)} (giờ VN)${r.model && r.model.startsWith("mock") ? " · MOCK" : ""}</option>`).join("");
     if (runs.length) selectRun(runs[0].init_time_utc);
-  } catch (e) { $("leadLabel").textContent = "Chưa có file dự báo: " + e.message; }
+  } catch (e) { $("leadLabel").textContent = "Không tải được danh sách phiên dự báo: " + e.message; }
   getJSON("/api/health").then((h) => {
     $("health").textContent = `${h.n_runs} phiên dự báo · chatbot: ${h.chat_configured ? "đã bật (" + h.model + ")" : "chưa cấu hình OPENAI_API_KEY"}`;
   });

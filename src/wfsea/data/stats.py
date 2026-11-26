@@ -68,6 +68,15 @@ class NormStats:
             y[..., i] = tp_inverse(y[..., i], self.tp_transform)
         return y
 
+    def norm(self, y: np.ndarray, channels=DYNAMIC_CHANNELS) -> np.ndarray:
+        """(..., C) physical → normalised (inverse of `denorm`; NaN stays NaN)."""
+        y = np.array(y, dtype=np.float32, copy=True)
+        if self.tp_transform and ("tp", None) in [tuple(c) for c in channels]:
+            i = [tuple(c) for c in channels].index(("tp", None))
+            fin = np.isfinite(y[..., i])
+            y[..., i] = np.where(fin, tp_forward(np.where(fin, y[..., i], 0), self.tp_transform), np.nan)
+        return (y - self.dyn_mean(channels)) / self.dyn_std(channels)
+
     def check_train_only(self, train_years=TRAIN_YEARS) -> None:
         years = self.meta.get("years")
         if years is None:

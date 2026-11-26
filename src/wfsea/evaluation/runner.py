@@ -29,10 +29,13 @@ def evaluate(models: dict, spec, cache: SplitCache, stats, clim: np.ndarray, out
              n_starts: int = 30, n_steps: int = 12, tb_policy: str = "persist",
              regions=("all", "land", "sea", "mountain", "plain"), device="cpu", extra_meta=None,
              bmask: np.ndarray | None = None, externals: dict | None = None,
-             score_mask: np.ndarray | None = None) -> pd.DataFrame:
+             score_mask: np.ndarray | None = None, boundary_source=None) -> pd.DataFrame:
     """`models`: {"gnn": nn.Module, ...}. Persistence and climatology are always added.
     `externals`: {"aifs": ExternalForecast, ...} — operational forecasts scored on the same starts
-    (channels they lack are NaN; starts they lack are skipped → compare them paired, per start)."""
+    (channels they lack are NaN; starts they lack are skipped → compare them paired, per start).
+    `boundary_source`: callable (init_time, n_steps) → physical (n_steps, G, C) forecast used to force the
+    boundary band instead of ERA5 (realistic boundaries, e.g. AIFS Open Data); a start it cannot provide is
+    skipped for ALL models, so the result stays paired."""
     out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
     channels = cache.channels
     names = [channel_name(v, l) for v, l in channels]
@@ -55,6 +58,7 @@ def evaluate(models: dict, spec, cache: SplitCache, stats, clim: np.ndarray, out
 
     rows = []
     spec_rows = {}
+    skipped = []
     st = cache.mm["state"]
     for si, t0 in enumerate(starts):
         truth = np.stack([phys(st[t0 + k + 1].astype(np.float32)) for k in range(n_steps)])
@@ -62,8 +66,20 @@ def evaluate(models: dict, spec, cache: SplitCache, stats, clim: np.ndarray, out
         clim_seq = np.stack([phys(clim_obj.at(t)) for t in valid_times])
         fc = {"persistence": np.repeat(phys(st[t0].astype(np.float32))[None], n_steps, 0),
               "climatology": clim_seq}
+        bsrc = None
+        if boundary_source is not None and bmask is not None and bmask.any():
+            try:
+                b = boundary_source(cache.times[t0], n_steps)
+            except Exception as e:
+                print(f"[eval] boundary {str(cache.times[t0])[:16]}: {type(e).__name__}: {e}", flush=True)
+                b = None
+            if b is None:
+                print(f"[eval] skip start {str(cache.times[t0])[:16]}: no boundary forecast", flush=True)
+                skipped.append(str(cache.times[t0])[:16])
+                continue
+            bsrc = stats.norm(b, channels)
         for name, m in models.items():
-            fc[name] = phys(rollout(m, cache, spec, t0, n_steps, tb_policy, device, bmask))
+            fc[name] = phys(rollout(m, cache, spec, t0, n_steps, tb_policy, device, bmask, bsrc))
         for name, ext in (externals or {}).items():
             try:
                 f = ext(cache.times[t0], n_steps)
@@ -106,7 +122,10 @@ def evaluate(models: dict, spec, cache: SplitCache, stats, clim: np.ndarray, out
     (out_dir / "eval_config.json").write_text(json.dumps({
         "n_starts": int(len(starts)), "n_steps": n_steps, "tb_policy": tb_policy,
         "climatology": "train split, month × hour", "regions": list(masks),
-        "boundary_forcing": "ERA5 band" if bmask is not None and bmask.any() else "none",
+        "boundary_forcing": ("none" if bmask is None or not bmask.any() else
+                             f"{getattr(boundary_source, 'name', 'external')} band" if boundary_source is not None
+                             else "ERA5 band"),
+        "skipped_starts": skipped,
         "scored_area": "interior (boundary band excluded)" if excl is not None and excl.any() else "full domain",
         **(extra_meta or {})}, indent=2,
         default=str))

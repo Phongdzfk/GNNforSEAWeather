@@ -87,7 +87,8 @@ class ForecastStore:
     def __init__(self, directory):
         self.dir = Path(directory)
         self._cache: dict[str, xr.Dataset] = {}
-        self._lock = threading.Lock()       # netCDF/HDF5 is not thread-safe; FastAPI serves requests in threads
+        self._lock = threading.Lock()
+        self._meta: dict = {}       # netCDF/HDF5 is not thread-safe; FastAPI serves requests in threads
 
     # ---------- runs ----------
     def files(self) -> dict[str, Path]:
@@ -100,19 +101,26 @@ class ForecastStore:
         return out
 
     def runs(self) -> list[dict]:
+        """List runs from file metadata only (does not load the fields, so it is fast even with many files)."""
         res = []
         for init, p in sorted(self.files().items(), reverse=True):
-            ds = self.open(init)
-            res.append({"init_time_utc": init, "init_time_local": self.local(np.datetime64(init)),
-                        "leads_h": [int(x) for x in ds.lead.values], "model": ds.attrs.get("model"),
-                        "has_era5": any(v.startswith("era5_") for v in ds.data_vars)})
+            key = (str(p), p.stat().st_mtime)
+            if key not in self._meta:
+                with self._lock, xr.open_dataset(p) as ds:
+                    self._meta[key] = {"leads_h": [int(x) for x in ds.lead.values], "model": ds.attrs.get("model"),
+                                       "has_era5": any(v.startswith("era5_") for v in ds.data_vars)}
+            res.append({"init_time_utc": init, "init_time_local": self.local(np.datetime64(init)), **self._meta[key]})
         return res
 
     def open(self, init: str | None = None) -> xr.Dataset:
         files = self.files()
         if not files:
             raise FileNotFoundError(f"no forecast_*.nc in {self.dir}")
-        init = init or max(files)
+        if init in (None, "", "null", "undefined", "latest"):
+            init = max(files)
+        init = init[:16] if len(init) >= 13 and len(init[:16]) == 16 else init
+        if len(init) == 13:                       # '2026-10-26T00' → '2026-10-26T00:00'
+            init += ":00"
         if init not in files:
             raise KeyError(f"unknown run {init}; available: {sorted(files)}")
         with self._lock:

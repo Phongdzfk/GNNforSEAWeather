@@ -26,6 +26,15 @@ FORECAST_DIR = Path(os.environ.get("FORECAST_DIR", HERE / "data" / "forecasts"))
 store = ForecastStore(FORECAST_DIR)
 gazetteer = Gazetteer()
 app = FastAPI(title="GraphCast-SEA demo", version="0.1")
+
+
+@app.middleware("http")
+async def no_cache_for_pages(request, call_next):
+    """Always serve the latest index.html/app.js (avoids an old cached script after an update)."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static"):
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
 _chat = None
 
 
