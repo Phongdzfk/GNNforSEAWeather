@@ -148,6 +148,16 @@ def test_evaluate_v4_with_aifs_boundary(cfg, monkeypatch):
     pers = lambda d: d[d.model == "persistence"].rmse.values
     np.testing.assert_allclose(pers(d1), pers(d2))                       # baselines unchanged
 
+    # demo export with the AIFS boundary: labelled, and the band holds the AIFS values
+    import xarray as xr
+    outd = Path(cfg["paths"]["out"]) / "fc_bnd"
+    main(["export-forecast", "--config", "smoke.yaml", "--ckpt", str(run / "best.pt"), "--split", "test", "--start", "last",
+          "--fields", "surface", "--forecast-dir", str(outd), *a, "eval.boundary_source=aifs_open"])
+    ds = xr.open_dataset(next(outd.glob("forecast_*.nc")))
+    assert "aifs_open" in ds.attrs["boundary_forcing"] and ds.attrs["model"].endswith("+ AIFS boundary")
+    edge = ds.t2m_c.isel(lead=1).values[0, :]                           # first row = inside the band
+    np.testing.assert_allclose(edge, 300.0 + 0.001 * float(ds.lat[0]) - 273.15, atol=0.05)
+
 
 def test_rollout_forces_band_with_source(cfg):
     """Band cells take the source value where it is finite; NaN channels keep the model's own value."""

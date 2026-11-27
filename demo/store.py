@@ -28,14 +28,29 @@ LAYERS = {
     "rh2m": {"label": "Độ ẩm 2 m", "units": "%"},
 }
 
-# Typical error of the final model v3* on the 2026 test year (thesis, Appendix B), by lead 6..72 h.
-# Domain averages; t2m errors are about 0.6 K over the sea and 1.1–1.3 K over land at +24 h (Table 6.9).
+# Typical error (RMSE on the 2026 test year, by lead 6..72 h) of the model that produced a file.
+#  v3      : v3*, whole domain (thesis Appendix B, region table 6.9)
+#  v4_aifs : v4* with the AIFS forecast in the boundary band, interior (thesis Section 6.6)
 TYPICAL_RMSE = {
-    "t2m_c": [0.62, 0.68, 0.74, 0.77, 0.83, 0.89, 0.95, 0.99, 1.03, 1.07, 1.11, 1.14],
-    "u10": [0.91, 1.10, 1.24, 1.35, 1.50, 1.63, 1.74, 1.84, 1.95, 2.06, 2.14, 2.21],
-    "v10": [0.95, 1.14, 1.27, 1.39, 1.52, 1.65, 1.77, 1.90, 2.02, 2.13, 2.21, 2.29],
+    "v3": {"t2m_c": [0.62, 0.68, 0.74, 0.77, 0.83, 0.89, 0.95, 0.99, 1.03, 1.07, 1.11, 1.14],
+           "u10": [0.91, 1.10, 1.24, 1.35, 1.50, 1.63, 1.74, 1.84, 1.95, 2.06, 2.14, 2.21],
+           "v10": [0.95, 1.14, 1.27, 1.39, 1.52, 1.65, 1.77, 1.90, 2.02, 2.13, 2.21, 2.29]},
+    "v4_aifs": {"t2m_c": [0.60, 0.66, 0.69, 0.69, 0.74, 0.75, 0.78, 0.78, 0.80, 0.81, 0.83, 0.83],
+                "u10": [0.90, 1.05, 1.12, 1.16, 1.24, 1.30, 1.36, 1.40, 1.45, 1.50, 1.52, 1.56],
+                "v10": [0.93, 1.07, 1.15, 1.19, 1.27, 1.32, 1.37, 1.41, 1.48, 1.52, 1.56, 1.59]},
 }
-T2M_REGION_RMSE = {"sea": (0.56, 0.78), "plain": (1.08, 1.71), "mountain": (1.32, 1.96)}   # +24 h, +72 h
+# t2m RMSE at (+24 h, +72 h) for the whole scored area and by region, used to scale the curve above
+T2M_REGION_RMSE = {
+    "v3": {"all": (0.77, 1.14), "sea": (0.56, 0.78), "plain": (1.08, 1.71), "mountain": (1.32, 1.96)},
+    "v4_aifs": {"all": (0.69, 0.83), "sea": (0.53, 0.63), "plain": (0.98, 1.18), "mountain": (1.08, 1.31)},
+}
+MODEL_LABEL = {"v3": "v3* (no boundary forcing)", "v4_aifs": "v4* + AIFS boundary"}
+
+
+def model_key(attrs) -> str:
+    return "v4_aifs" if "aifs" in str(attrs.get("boundary_forcing", "")).lower() else "v3"
+
+
 REGION_NAMES = {0: "sea", 1: "plain", 2: "mountain"}
 COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
 COMPASS_VI = ["Bắc", "Bắc Đông Bắc", "Đông Bắc", "Đông Đông Bắc", "Đông", "Đông Đông Nam", "Đông Nam", "Nam Đông Nam",
@@ -108,6 +123,9 @@ class ForecastStore:
             if key not in self._meta:
                 with self._lock, xr.open_dataset(p) as ds:
                     self._meta[key] = {"leads_h": [int(x) for x in ds.lead.values], "model": ds.attrs.get("model"),
+                                       "model_label": MODEL_LABEL[model_key(ds.attrs)]
+                                       if not str(ds.attrs.get("model", "")).startswith("mock") else "mock",
+                                       "boundary": ds.attrs.get("boundary_forcing", "none"),
                                        "has_era5": any(v.startswith("era5_") for v in ds.data_vars)}
             res.append({"init_time_utc": init, "init_time_local": self.local(np.datetime64(init)), **self._meta[key]})
         return res
@@ -196,12 +214,13 @@ class ForecastStore:
                    "wind10_from_deg": _r(wd, 0), "wind10_from": COMPASS[sector], "wind10_from_vi": COMPASS_VI[sector],
                    "tp_6h_mm": _r(q.tp_mm, 1), "msl_hpa": _r(q.msl_hpa)}
             if lead > 0:
-                row["typical_error"] = self.typical_error(lead, region)
+                row["typical_error"] = self.typical_error(lead, region, model_key(ds.attrs))
             if "era5_t2m_c" in q:
                 row["era5"] = {"t2m_c": _r(q.era5_t2m_c), "wind10_speed_ms": _r(q.era5_wind10_speed),
                                "tp_6h_mm": _r(q.era5_tp_mm, 1), "msl_hpa": _r(q.era5_msl_hpa)}
             rows.append(row)
         return {"init_time_utc": ds.attrs.get("init_time"), "model": ds.attrs.get("model"),
+                "boundary": ds.attrs.get("boundary_forcing", "none"),
                 "grid_point": {"lat": float(p.lat), "lon": float(p.lon), "region": region,
                                "elevation_m": _r(p.elevation_m, 0) if "elevation_m" in p else None},
                 "notes": ["tp_6h_mm = rain accumulated in the 6 hours ending at valid_time",
@@ -209,14 +228,15 @@ class ForecastStore:
                 "series": rows}
 
     @staticmethod
-    def typical_error(lead: int, region: str | None) -> dict:
+    def typical_error(lead: int, region: str | None, key: str = "v3") -> dict:
+        tab, reg = TYPICAL_RMSE[key], T2M_REGION_RMSE[key]
         i = min(max(lead // 6 - 1, 0), 11)
-        t = TYPICAL_RMSE["t2m_c"][i]
-        if region in T2M_REGION_RMSE:          # scale the domain curve to the region (ratio at +24 h / +72 h)
-            a, b = T2M_REGION_RMSE[region]
+        t = tab["t2m_c"][i]
+        if region in reg:          # scale the curve to the region (ratio at +24 h and +72 h, interpolated)
+            (a, b), (a0, b0) = reg[region], reg["all"]
             frac = min(max((lead - 24) / 48, 0), 1)
-            t = t * ((a / 0.77) * (1 - frac) + (b / 1.14) * frac)
-        w = (TYPICAL_RMSE["u10"][i] + TYPICAL_RMSE["v10"][i]) / 2
+            t = t * ((a / a0) * (1 - frac) + (b / b0) * frac)
+        w = (tab["u10"][i] + tab["v10"][i]) / 2
         return {"t2m_c": round(t, 1), "wind_component_ms": round(w, 1)}
 
     # ---------- storms (independent tracker: no ERA5 information used for the forecast track) ----------

@@ -274,7 +274,7 @@ async function init() {
     const { runs, layers } = await getJSON("/api/runs");
     state.runs = runs; state.layers = layers;
     $("layer").innerHTML = Object.entries(layers).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("");
-    $("run").innerHTML = runs.map((r) => `<option value="${r.init_time_utc}">${fmtLocal(r.init_time_local)} (giờ VN)${r.model && r.model.startsWith("mock") ? " · MOCK" : ""}</option>`).join("");
+    $("run").innerHTML = runs.map((r) => `<option value="${r.init_time_utc}">${fmtLocal(r.init_time_local)} (giờ VN) · ${r.model_label === "mock" ? "MOCK" : r.model_label}</option>`).join("");
     if (runs.length) selectRun(runs[0].init_time_utc);
   } catch (e) { $("leadLabel").textContent = "Không tải được danh sách phiên dự báo: " + e.message; }
   getJSON("/api/health").then((h) => {

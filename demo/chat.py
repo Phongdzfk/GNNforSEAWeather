@@ -11,7 +11,9 @@ import os
 from store import ForecastStore, Gazetteer
 
 SYSTEM_PROMPT = """You are the weather assistant of a university research demo (GraphCast-SEA, a regional graph
-neural network trained on ERA5 for Southeast Asia, 11°S–28.5°N, 92–142°E, forecasts up to 72 hours).
+neural network trained on ERA5 for Southeast Asia, 11°S–28.5°N, 92–142°E, forecasts up to 72 hours). A run comes
+either from v3* (the regional model alone) or from v4* with the ECMWF AIFS forecast at the domain boundary; the
+tool results name the model — mention it when you give the run.
 
 Rules:
 1. Never invent numbers. Every temperature, wind, rain or pressure value must come from a tool result in this
