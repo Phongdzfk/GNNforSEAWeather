@@ -15,7 +15,7 @@ from wfsea.inference.export import SURFACE_FIELDS, forecast_to_dataset  # noqa: 
 CH = [("t2m", None), ("d2m", None), ("u10", None), ("v10", None), ("msl", None), ("tp", None)]
 
 
-def _write(d: Path, init="2026-10-21T00", storm=(15.0, 125.0)):
+def _write(d: Path, init="2026-10-21T00", storm=(15.0, 125.0), attrs=None):
     lats = np.arange(28.5, -11.01, -0.5); lons = np.arange(92.0, 142.01, 0.5)
     LA, LO = np.meshgrid(lats, lons, indexing="ij")
     def f(h):
@@ -30,6 +30,7 @@ def _write(d: Path, init="2026-10-21T00", storm=(15.0, 125.0)):
     reg = (LO < 110).astype(np.int8).ravel()
     ds = forecast_to_dataset(fc, CH, lats, lons, np.datetime64(init), "test", SURFACE_FIELDS, fc + 0.1, f(0),
                              static2d={"region": reg, "elevation_m": reg * 100.0})
+    ds.attrs.update(attrs or {})
     d.mkdir(parents=True, exist_ok=True)
     ds.to_netcdf(d / f"forecast_{init.replace('-', '').replace('T', '_')}.nc")
 
@@ -122,3 +123,16 @@ def test_api(store, monkeypatch):
     assert len(c.get("/api/storms").json()["storms"]) == 1
     assert c.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]}).status_code == 503
     assert c.get("/").status_code == 200 and c.get("/static/app.js").status_code == 200
+
+
+def test_typical_error_follows_the_model(tmp_path):
+    from store import ForecastStore
+    _write(tmp_path, "2026-10-21T00")
+    _write(tmp_path, "2026-10-22T00", attrs={"boundary_forcing": "aifs_open forecast in the boundary band",
+                                              "model": "v4_star + AIFS boundary"})
+    s = ForecastStore(tmp_path)
+    labels = {r["init_time_utc"]: r["model_label"] for r in s.runs()}
+    assert labels == {"2026-10-22T00:00": "v4* + AIFS boundary", "2026-10-21T00:00": "v3* (no boundary forcing)"}
+    e3 = s.point(10, 120, "2026-10-21T00")["series"][12]["typical_error"]["t2m_c"]     # sea, +72 h
+    e4 = s.point(10, 120, "2026-10-22T00")["series"][12]["typical_error"]["t2m_c"]
+    assert (e3, e4) == (0.8, 0.6)

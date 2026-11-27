@@ -69,11 +69,14 @@
 
     <div class="tab hidden" id="tab-about">
       <h3>Về bản demo</h3>
-      <p>Mô hình <b>v3*</b> (14,8 triệu tham số) dự báo 41 biến khí quyển trên lưới 0,25° (31.959 điểm) cho
+      <p>Mô hình (14,8 triệu tham số) dự báo 41 biến khí quyển trên lưới 0,25° (31.959 điểm) cho
         11°S–28,5°N, 92–142°E, mỗi bước 6 giờ, đến 72 giờ. Dữ liệu huấn luyện: ERA5 2015–2024 và ảnh hồng ngoại vệ tinh
-        địa tĩnh (GPM MERGIR).</p>
-      <p>Sai số điển hình trên năm kiểm thử 2026 (RMSE): nhiệt độ 2 m khoảng 0,8 °C ở +24 h và 1,1 °C ở +72 h;
-        mỗi thành phần gió 10 m khoảng 1,4 m/s ở +24 h và 2,2 m/s ở +72 h. Trên đất liền và vùng núi sai số lớn hơn trên biển.</p>
+        địa tĩnh (GPM MERGIR). Mỗi phiên ghi rõ phiên bản:</p>
+      <p><b>v4* + biên AIFS</b>: dải 2° sát biên miền lấy từ dự báo toàn cầu AIFS của ECMWF (có sẵn khi dự báo thật),
+        nên mô hình "thấy" thời tiết đi vào miền. Sai số điển hình trong miền: nhiệt độ 2 m khoảng 0,7 °C ở +24 h và
+        0,8 °C ở +72 h; mỗi thành phần gió 10 m khoảng 1,2 m/s và 1,6 m/s.<br>
+        <b>v3*</b>: chỉ dùng mô hình khu vực; nhiệt độ 2 m khoảng 0,8 °C ở +24 h và 1,1 °C ở +72 h, gió 1,4 và 2,2 m/s.
+        Trên đất liền và vùng núi sai số lớn hơn trên biển.</p>
       <p>Mô hình làm yếu bão mạnh (gió cực đại thấp hơn ERA5 khoảng 40% trong các ca đã xét) và không thấy hệ thống thời tiết
         còn ở ngoài miền lúc khởi tạo.</p>
       <p>Trợ lý thời tiết chỉ trả lời bằng số liệu lấy từ các file dự báo qua công cụ tra cứu; mỗi câu trả lời có mục

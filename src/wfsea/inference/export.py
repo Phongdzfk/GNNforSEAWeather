@@ -105,10 +105,23 @@ def region_fields(cache, stats) -> dict[str, np.ndarray]:
 
 
 def export_forecast(model, cache, spec, stats, t0: int, n_steps: int, out_dir, tb_policy="persist", device="cpu",
-                    bmask=None, fields=None, with_truth: bool = False, model_name="graphcast_sea") -> Path:
+                    bmask=None, fields=None, with_truth: bool = False, model_name="graphcast_sea",
+                    boundary_source=None) -> Path | None:
+    """boundary_source: for a boundary-forced model (bmask), a callable (init_time, n_steps) → physical forecast
+    for the band (e.g. AIFS Open Data). Without it the band is forced with ERA5 of the future (upper bound only)."""
     from wfsea.evaluation.rollout import rollout      # torch only needed here, not for reading/writing files
     channels = cache.channels
-    fc = stats.denorm(rollout(model, cache, spec, t0, n_steps, tb_policy, device, bmask), channels)
+    bsrc, forcing = None, "none"
+    if bmask is not None and bmask.any():
+        if boundary_source is not None:
+            b = boundary_source(cache.times[t0], n_steps)
+            if b is None:
+                print(f"[export] {str(cache.times[t0])[:16]}: no boundary forecast, skipped", flush=True)
+                return None
+            bsrc, forcing = stats.norm(b, channels), f"{getattr(boundary_source, 'name', 'external')} forecast in the boundary band"
+        else:
+            forcing = "ERA5 of the valid time in the boundary band (upper bound, uses future data)"
+    fc = stats.denorm(rollout(model, cache, spec, t0, n_steps, tb_policy, device, bmask, bsrc), channels)
     st = cache.mm["state"]
     init = stats.denorm(np.asarray(st[t0], np.float32), channels)
     truth = None
@@ -119,6 +132,8 @@ def export_forecast(model, cache, spec, stats, t0: int, n_steps: int, out_dir, t
     out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"forecast_{str(cache.times[t0])[:13].replace('-', '').replace('T', '_')}.nc"
     ds.attrs["region_note"] = "region: 0 sea, 1 plain, 2 mountain (top-quartile land elevation)"
+    ds.attrs["boundary_forcing"] = forcing
+    ds.attrs["satellite_policy"] = tb_policy
     enc = {k: {"zlib": True, "complevel": 4} for k in ds.data_vars}
     try:
         ds.to_netcdf(path, encoding=enc)

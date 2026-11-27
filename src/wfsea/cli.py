@@ -428,11 +428,25 @@ def main(argv=None):
                         print(f"[export] {s}: snapped to valid start {str(cache.times[t0])[:16]}")
                     starts.append(t0)
             fields = SURFACE_FIELDS if args.fields == "surface" else None
+            bsrc = None
+            if bmask is not None and bmask.any():
+                if (cfg["eval"].get("boundary_source") or "era5").lower() == "aifs_open":
+                    from wfsea.evaluation.opendata import AifsOpenData
+                    bsrc = AifsOpenData(cache.lats, cache.lons, cache.channels,
+                                        cfg["eval"].get("boundary_cache") or Path(cfg["paths"]["scratch"]) / "aifs_open")
+                    print("[export] boundary band forced with the AIFS forecast (ECMWF Open Data)", flush=True)
+                else:
+                    print("[export] WARNING: boundary band forced with FUTURE ERA5 (upper bound, not a real forecast); "
+                          "use eval.boundary_source=aifs_open", flush=True)
+            name = mcfg.get("run_name") or "graphcast_sea"
+            if bsrc is not None:
+                name += " + AIFS boundary"
             for t0 in sorted(set(starts)):
                 p = export_forecast(model, cache, spec, stats, t0, n, args.forecast_dir or out / "forecasts",
                                     cfg["eval"]["tb_policy"], device, bmask, fields=fields,
-                                    with_truth=args.with_truth, model_name=mcfg.get("run_name") or "graphcast_sea")
-                print("wrote", p)
+                                    with_truth=args.with_truth, model_name=name, boundary_source=bsrc)
+                if p is not None:
+                    print("wrote", p)
 
     else:
         ap.error(f"unknown command {cmd}")
