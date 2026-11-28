@@ -94,9 +94,11 @@ class WeatherChat:
                 return self.store.point(float(args["lat"]), float(args["lon"]), args.get("init_time") or init_default,
                                         args.get("from_lead_h"), args.get("to_lead_h"))
             if name == "get_storms":
-                storms = self.store.storms(args.get("init_time") or init_default)
-                return {"init_time_utc": self.store.open(args.get("init_time") or init_default).attrs.get("init_time"),
-                        "n_systems": len(storms), "systems": storms[:5],
+                init = args.get("init_time") or init_default
+                storms = self.store.storms(init)
+                attrs = self.store.open(init).attrs
+                return {"init_time_utc": attrs.get("init_time"), "model": attrs.get("model"),
+                        "boundary": attrs.get("boundary_forcing"), "n_systems": len(storms), "systems": storms[:5],
                         "note": "tracked from the forecast pressure field only (minimum MSL ≤ 1002 hPa with "
                                 "10 m wind ≥ 12 m/s nearby)"}
             return {"error": f"unknown tool {name}"}
