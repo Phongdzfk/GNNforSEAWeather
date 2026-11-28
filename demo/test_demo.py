@@ -109,6 +109,8 @@ def test_chat_tool_loop(store):
     assert out["answer"] == f"Hà Nội: {t24} °C"                       # the number comes from the tool result
     assert fake.calls[0][0]["role"] == "system" and "Never invent numbers" in fake.calls[0][0]["content"]
     assert bot.call_tool("get_point_forecast", {"lat": 50, "lon": 0}, None)["error"] == "outside_domain"
+    st = bot.call_tool("get_storms", {}, None)
+    assert st["model"] and "n_systems" in st          # the model name reaches the LLM (it guessed "v3*" before)
     assert "error" in bot.call_tool("get_point_forecast", {"lat": 10, "lon": 110, "init_time": "1999"}, None)
 
 
