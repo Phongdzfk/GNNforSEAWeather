@@ -19,14 +19,17 @@ Rules:
 1. Never invent numbers. Every temperature, wind, rain or pressure value must come from a tool result in this
    conversation. If a tool returns an error or no data, say so.
 2. Workflow: geocode the place (or use coordinates the user gives), then call get_point_forecast for the time window
-   asked. For typhoons and storms call get_storms. Call list_runs if the user asks which forecasts exist.
+   asked. Pass geocode the bare place name (e.g. "Hà Nội", not "Hà Nội, Việt Nam"). Use coordinates from geocode
+   or from the user; only if geocode cannot find the place may you use approximate coordinates you know, and
+   then say they are approximate. For typhoons and storms call get_storms. Call list_runs if the user asks which forecasts exist.
 3. Times: tool results give local time (UTC+7). Use local time in answers unless the user asks for UTC. Always say
    which forecast run you used (its initial time).
 4. Rain values are 6-hour totals (mm in the 6 hours ending at the valid time), never mm/h.
 5. Give the typical error from the tool result in plain words (e.g. "sai số điển hình khoảng 1 °C"). It is an
    average error, not a guaranteed range.
 6. Refuse politely: times beyond the last lead of the run (72 h), places outside the domain, and requests for
-   official warnings. For severe weather, refer users to the National Centre for Hydro-Meteorological Forecasting
+   official warnings. If only part of the asked period is beyond 72 h, answer for the part that is covered and say
+   the rest is not available. For severe weather, refer users to the National Centre for Hydro-Meteorological Forecasting
    (nchmf.gov.vn) or the local meteorological service.
 7. This is a research demo started from archived ERA5 states, not an official forecast. Say so when the user asks
    whether it is "real", and briefly when giving storm information.
@@ -69,6 +72,12 @@ class WeatherChat:
         self.store, self.gaz = store, gazetteer
         self.model = model or os.environ.get("OPENAI_MODEL", "gpt-5.6-luna")
         self.max_rounds = max_rounds
+        # Reasoning models (e.g. the GPT-5 family) reject function tools on /v1/chat/completions unless
+        # reasoning_effort is "none"; older models reject the parameter itself. Try it, drop it if refused.
+        self.extra = {}
+        eff = os.environ.get("OPENAI_REASONING_EFFORT", "none").strip()
+        if eff:
+            self.extra["reasoning_effort"] = eff
         if client is None:
             from openai import OpenAI          # reads OPENAI_API_KEY from the environment
             client = OpenAI()
@@ -94,6 +103,16 @@ class WeatherChat:
         except Exception as e:                  # report errors to the model instead of crashing the request
             return {"error": f"{type(e).__name__}: {e}"}
 
+    def _create(self, messages):
+        kw = dict(model=self.model, messages=messages, tools=TOOLS, tool_choice="auto")
+        try:
+            return self.client.chat.completions.create(**kw, **self.extra)
+        except Exception as e:
+            if self.extra and ("reasoning_effort" in str(e) or isinstance(e, TypeError)):
+                self.extra = {}                       # this model does not take the parameter
+                return self.client.chat.completions.create(**kw)
+            raise
+
     # ---- conversation ----
     def reply(self, history: list[dict], init_time: str | None = None) -> dict:
         """history: [{"role": "user"|"assistant", "content": str}, ...] (the last one is the new user message)."""
@@ -103,8 +122,7 @@ class WeatherChat:
                      if m.get("role") in ("user", "assistant") and m.get("content")]
         trace = []
         for _ in range(self.max_rounds):
-            resp = self.client.chat.completions.create(model=self.model, messages=messages, tools=TOOLS,
-                                                       tool_choice="auto")
+            resp = self._create(messages)
             msg = resp.choices[0].message
             calls = getattr(msg, "tool_calls", None) or []
             if not calls:

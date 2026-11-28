@@ -81,18 +81,37 @@ class Gazetteer:
             for key in [p["name"], *p.get("aliases", [])]:
                 self.index.setdefault(norm_text(key), p)
 
+    COUNTRY_WORDS = ("viet nam", "vietnam", "thai lan", "thailand", "lao", "laos", "campuchia", "cambodia",
+                     "philippines", "malaysia", "indonesia", "myanmar", "trung quoc", "china")
+    PREFIXES = ("thanh pho ", "tp ", "tinh ", "city of ", "province ", "huyen ", "quan ")
+
+    def _candidates(self, query: str):
+        """'Hà Nội, Việt Nam' → 'ha noi viet nam', 'ha noi', ...: whole text, comma parts, country words removed."""
+        parts = [query] + [p for p in query.split(",") if p.strip()]
+        out = []
+        for p in parts:
+            q = norm_text(p)
+            for w in self.COUNTRY_WORDS:
+                if q.endswith(" " + w):
+                    q = q[: -len(w) - 1]
+            for prefix in self.PREFIXES:
+                if q.startswith(prefix):
+                    q = q[len(prefix):]
+            if q and q not in out:
+                out.append(q)
+        return out
+
     def lookup(self, query: str) -> dict:
-        q = norm_text(query)
-        for prefix in ("thanh pho ", "tp ", "tinh ", "city of ", "province "):
-            if q.startswith(prefix) and q[len(prefix):] in self.index:
-                q = q[len(prefix):]
-        if q in self.index:
-            p = self.index[q]
-            return {"found": True, "name": p["name"], "lat": p["lat"], "lon": p["lon"]}
-        close = get_close_matches(q, list(self.index), n=3, cutoff=0.8)
-        if close:
-            p = self.index[close[0]]
-            return {"found": True, "name": p["name"], "lat": p["lat"], "lon": p["lon"], "matched": close[0]}
+        cands = self._candidates(query)
+        for q in cands:
+            if q in self.index:
+                p = self.index[q]
+                return {"found": True, "name": p["name"], "lat": p["lat"], "lon": p["lon"]}
+        for q in cands:
+            close = get_close_matches(q, list(self.index), n=3, cutoff=0.8)
+            if close:
+                p = self.index[close[0]]
+                return {"found": True, "name": p["name"], "lat": p["lat"], "lon": p["lon"], "matched": close[0]}
         return {"found": False, "query": query,
                 "hint": "Place not in the gazetteer. If you know its coordinates, call get_point_forecast with them "
                         "and say they are approximate."}

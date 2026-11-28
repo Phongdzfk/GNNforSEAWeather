@@ -73,6 +73,8 @@ def test_gazetteer():
     assert g.lookup("Sài Gòn")["name"] == "TP. Hồ Chí Minh"
     assert g.lookup("thành phố Đà Nẵng")["found"] and g.lookup("ha noi")["lat"] == 21.03
     assert not g.lookup("Atlantis")["found"]
+    assert g.lookup("Hà Nội, Việt Nam")["name"] == "Hà Nội" and g.lookup("Bangkok, Thailand")["found"]
+    assert g.lookup("thành phố Huế")["name"] == "Huế" and g.lookup("Quận 1, TP.HCM")["name"] == "TP. Hồ Chí Minh"
 
 
 class FakeClient:
@@ -81,7 +83,7 @@ class FakeClient:
         self.calls = []
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
-    def create(self, model, messages, tools, tool_choice):
+    def create(self, model, messages, tools, tool_choice, **extra):
         self.calls.append(messages)
         tc = lambda i, n, a: SimpleNamespace(id=i, type="function", function=SimpleNamespace(name=n, arguments=json.dumps(a)))
         n_tool = sum(m["role"] == "tool" for m in messages)
@@ -136,3 +138,19 @@ def test_typical_error_follows_the_model(tmp_path):
     e3 = s.point(10, 120, "2026-10-21T00")["series"][12]["typical_error"]["t2m_c"]     # sea, +72 h
     e4 = s.point(10, 120, "2026-10-22T00")["series"][12]["typical_error"]["t2m_c"]
     assert (e3, e4) == (0.8, 0.6)
+
+
+def test_chat_drops_unsupported_reasoning_effort(store):
+    """A model that rejects reasoning_effort gets the request again without it."""
+    from chat import WeatherChat
+    from store import Gazetteer
+    fake = FakeClient()
+    orig = fake.create
+    def picky(model, messages, tools, tool_choice, **extra):
+        if "reasoning_effort" in extra:
+            raise ValueError("Unrecognized request argument supplied: reasoning_effort")
+        return orig(model, messages, tools, tool_choice)
+    fake.chat.completions.create = picky
+    bot = WeatherChat(store, Gazetteer(), client=fake, model="old-model")
+    assert bot.reply([{"role": "user", "content": "Hà Nội?"}])["answer"].startswith("Hà Nội:")
+    assert bot.extra == {}
