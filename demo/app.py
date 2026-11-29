@@ -13,7 +13,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -75,7 +75,7 @@ def wind(lead: int = 24, init: str | None = None, step: int = Query(8, ge=2, le=
 
 @app.get("/api/point")
 def point(lat: float, lon: float, init: str | None = None):
-    res = _wrap(lambda: store.point(lat, lon, init))
+    res = _wrap(lambda: store.point(lat, lon, init, include_truth=True))
     if "error" in res:
         raise HTTPException(400, "Điểm nằm ngoài miền dự báo (11°S–28.5°N, 92–142°E).")
     return res
@@ -121,4 +121,9 @@ app.mount("/static", StaticFiles(directory=HERE / "web"), name="static")
 
 @app.get("/")
 def index():
-    return FileResponse(HERE / "web" / "index.html")
+    # add the file modification time to the script/style URLs, so a browser never keeps an old copy after an update
+    html = (HERE / "web" / "index.html").read_text(encoding="utf-8")
+    for name in ("app.js", "style.css"):
+        v = int((HERE / "web" / name).stat().st_mtime)
+        html = html.replace(f"/static/{name}", f"/static/{name}?v={v}")
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})

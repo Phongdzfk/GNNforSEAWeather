@@ -162,7 +162,7 @@ async function showPoint(lat, lon, name) {
     $("pointTitle").textContent = `${name || "Điểm đã chọn"} · ô lưới ${gp.lat.toFixed(2)}°, ${gp.lon.toFixed(2)}°${reg ? " · " + reg : ""}`;
     $("pointHint").textContent = `Phiên khởi tạo ${p.init_time_utc} UTC. Mưa là tổng 6 giờ trước thời điểm hiển thị.`;
     drawMeteogram(p.series);
-    drawTable(p.series);
+    drawTable(p.series, p);
   } catch (e) { $("pointHint").textContent = e.message; }
 }
 
@@ -185,12 +185,12 @@ function drawMeteogram(rows) {
         x: { ticks: { maxRotation: 0, autoSkip: true, font: { size: 10 } } } } } });
 }
 
-function drawTable(rows) {
-  const h = `<tr><th>Giờ VN</th><th>°C</th><th>Ẩm %</th><th>Gió</th><th>Mưa 6h</th><th>hPa</th><th>±°C</th></tr>`;
+function drawTable(rows, p) {
+  const h = `<tr><th>Giờ VN</th><th>°C</th><th>Ẩm %</th><th>Gió</th><th>Mưa 6h</th><th>hPa</th><th>Sai số<br>°C</th></tr>`;
   const b = rows.map((r) => `<tr><td class="${r.lead_h === 0 ? "init" : ""}">${fmtLocal(r.valid_time_local)}${r.lead_h === 0 ? " (ban đầu)" : ""}</td>
     <td>${r.t2m_c}</td><td>${r.rh2m_pct}</td><td>${r.wind10_speed_ms} m/s ${r.wind10_from_vi}</td>
     <td>${r.tp_6h_mm}</td><td>${r.msl_hpa}</td><td>${r.typical_error ? r.typical_error.t2m_c : ""}</td></tr>`).join("");
-  $("pointTable").innerHTML = `<table>${h}${b}</table><p class="muted">±°C: sai số điển hình (RMSE trên năm kiểm thử 2026), không phải khoảng chắc chắn.</p>`;
+  $("pointTable").innerHTML = `<table>${h}${b}</table><p class="muted">Sai số °C: sai số điển hình của mô hình (RMSE trung bình trên năm kiểm thử 2026, theo vùng), không phải khoảng chắc chắn cho điểm này.${p.grid_point && p.grid_point.in_boundary_band ? " Điểm nằm trong dải biên 2°: giá trị lấy từ dự báo AIFS, không có sai số điển hình." : ""}</p>`;
 }
 
 map.on("click", (e) => {

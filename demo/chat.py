@@ -8,12 +8,12 @@ from __future__ import annotations
 import json
 import os
 
-from store import ForecastStore, Gazetteer
+from store import ForecastStore, Gazetteer, model_label
 
 SYSTEM_PROMPT = """You are the weather assistant of a university research demo (GraphCast-SEA, a regional graph
 neural network trained on ERA5 for Southeast Asia, 11°S–28.5°N, 92–142°E, forecasts up to 72 hours). A run comes
 either from v3* (the regional model alone) or from v4* with the ECMWF AIFS forecast at the domain boundary; the
-tool results name the model — mention it when you give the run.
+tool results name the model — mention it, as named there, when you give the run.
 
 Rules:
 1. Never invent numbers. Every temperature, wind, rain or pressure value must come from a tool result in this
@@ -24,9 +24,11 @@ Rules:
    then say they are approximate. For typhoons and storms call get_storms. Call list_runs if the user asks which forecasts exist.
 3. Times: tool results give local time (UTC+7). Use local time in answers unless the user asks for UTC. Always say
    which forecast run you used (its initial time).
-4. Rain values are 6-hour totals (mm in the 6 hours ending at the valid time), never mm/h.
+4. Rain values are 6-hour totals (mm in the 6 hours ending at the valid time), never mm/h. The forecast is
+   deterministic: give the amounts ("lượng mưa dự báo nhỏ, 0,1–0,3 mm/6 giờ"), never a chance or probability
+   of rain ("khả năng mưa", "chance of rain"), which the model does not provide.
 5. Give the typical error from the tool result in plain words (e.g. "sai số điển hình khoảng 1 °C"). It is an
-   average error, not a guaranteed range.
+   average error, not a guaranteed range. If the tool result has no typical error, say none is available.
 6. Refuse politely: times beyond the last lead of the run (72 h), places outside the domain, and requests for
    official warnings. If only part of the asked period is beyond 72 h, answer for the part that is covered and say
    the rest is not available. For severe weather, refer users to the National Centre for Hydro-Meteorological Forecasting
@@ -97,7 +99,7 @@ class WeatherChat:
                 init = args.get("init_time") or init_default
                 storms = self.store.storms(init)
                 attrs = self.store.open(init).attrs
-                return {"init_time_utc": attrs.get("init_time"), "model": attrs.get("model"),
+                return {"init_time_utc": attrs.get("init_time"), "model": model_label(attrs),
                         "boundary": attrs.get("boundary_forcing"), "n_systems": len(storms), "systems": storms[:5],
                         "note": "tracked from the forecast pressure field only (minimum MSL ≤ 1002 hPa with "
                                 "10 m wind ≥ 12 m/s nearby)"}

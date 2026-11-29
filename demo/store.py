@@ -45,10 +45,26 @@ T2M_REGION_RMSE = {
     "v4_aifs": {"all": (0.69, 0.83), "sea": (0.53, 0.63), "plain": (0.98, 1.18), "mountain": (1.08, 1.31)},
 }
 MODEL_LABEL = {"v3": "v3* (no boundary forcing)", "v4_aifs": "v4* + AIFS boundary"}
+BAND_DEG = 2.0     # width of the boundary band forced by v4* (thesis Section 3.7)
 
 
 def model_key(attrs) -> str:
-    return "v4_aifs" if "aifs" in str(attrs.get("boundary_forcing", "")).lower() else "v3"
+    """Error table that fits the file: 'v3', 'v4_aifs', or 'unknown' (any other model/boundary pair, e.g. v4* forced
+    with future ERA5): unknown files are shown with their raw model name and without a typical error."""
+    model = str(attrs.get("model", "")).lower()
+    forcing = str(attrs.get("boundary_forcing", "none")).lower()
+    if "v4" in model and "aifs" in forcing:
+        return "v4_aifs"
+    if "v3" in model and forcing in ("none", ""):
+        return "v3"
+    return "unknown"
+
+
+def model_label(attrs) -> str:
+    if str(attrs.get("model", "")).startswith("mock"):
+        return "mock"
+    key = model_key(attrs)
+    return MODEL_LABEL.get(key) or f"{attrs.get('model', '?')} (no error table)"
 
 
 REGION_NAMES = {0: "sea", 1: "plain", 2: "mountain"}
@@ -142,8 +158,7 @@ class ForecastStore:
             if key not in self._meta:
                 with self._lock, xr.open_dataset(p) as ds:
                     self._meta[key] = {"leads_h": [int(x) for x in ds.lead.values], "model": ds.attrs.get("model"),
-                                       "model_label": MODEL_LABEL[model_key(ds.attrs)]
-                                       if not str(ds.attrs.get("model", "")).startswith("mock") else "mock",
+                                       "model_label": model_label(ds.attrs),
                                        "boundary": ds.attrs.get("boundary_forcing", "none"),
                                        "has_era5": any(v.startswith("era5_") for v in ds.data_vars)}
             res.append({"init_time_utc": init, "init_time_local": self.local(np.datetime64(init)), **self._meta[key]})
@@ -210,7 +225,9 @@ class ForecastStore:
         return (float(ds.lat.min()) <= lat <= float(ds.lat.max())) and (float(ds.lon.min()) <= lon <= float(ds.lon.max()))
 
     def point(self, lat: float, lon: float, init: str | None = None, from_h: int | None = None,
-              to_h: int | None = None) -> dict:
+              to_h: int | None = None, include_truth: bool = False) -> dict:
+        """Point series. include_truth adds the ERA5 values of each valid time (dashboard verification only; the
+        chatbot never receives them, so it cannot quote the analysis as if it were the forecast)."""
         ds = self.open(init)
         if not self.inside(ds, lat, lon):
             return {"error": "outside_domain",
@@ -218,6 +235,9 @@ class ForecastStore:
                                "lon": [float(ds.lon.min()), float(ds.lon.max())]}}
         p = ds.sel(lat=lat, lon=lon, method="nearest")
         region = REGION_NAMES.get(int(p.region)) if "region" in p else None
+        key = model_key(ds.attrs)
+        in_band = key == "v4_aifs" and min(float(p.lat) - float(ds.lat.min()), float(ds.lat.max()) - float(p.lat),
+                                           float(p.lon) - float(ds.lon.min()), float(ds.lon.max()) - float(p.lon)) < BAND_DEG
         rows = []
         for k, lead in enumerate(ds.lead.values):
             lead = int(lead)
@@ -232,18 +252,27 @@ class ForecastStore:
                    "t2m_c": _r(q.t2m_c), "rh2m_pct": _r(q.rh2m, 0), "wind10_speed_ms": _r(q.wind10_speed),
                    "wind10_from_deg": _r(wd, 0), "wind10_from": COMPASS[sector], "wind10_from_vi": COMPASS_VI[sector],
                    "tp_6h_mm": _r(q.tp_mm, 1), "msl_hpa": _r(q.msl_hpa)}
-            if lead > 0:
-                row["typical_error"] = self.typical_error(lead, region, model_key(ds.attrs))
-            if "era5_t2m_c" in q:
+            if lead > 0 and key in TYPICAL_RMSE and not in_band:
+                row["typical_error"] = self.typical_error(lead, region, key)
+            if include_truth and "era5_t2m_c" in q:
                 row["era5"] = {"t2m_c": _r(q.era5_t2m_c), "wind10_speed_ms": _r(q.era5_wind10_speed),
                                "tp_6h_mm": _r(q.era5_tp_mm, 1), "msl_hpa": _r(q.era5_msl_hpa)}
             rows.append(row)
-        return {"init_time_utc": ds.attrs.get("init_time"), "model": ds.attrs.get("model"),
+        notes = ["tp_6h_mm = rain amount accumulated in the 6 hours ending at valid_time (deterministic forecast, "
+                 "not a probability of rain)",
+                 "times: local = UTC+7", "typical_error = average RMSE of the model on the 2026 test year, "
+                 "not a guaranteed range"]
+        if in_band:
+            notes.append("point in the 2-degree boundary band: values there are taken from the AIFS forecast; "
+                         "no typical error is given")
+        elif key not in TYPICAL_RMSE:
+            notes.append("no typical error is available for this model")
+        return {"init_time_utc": ds.attrs.get("init_time"), "model": model_label(ds.attrs),
                 "boundary": ds.attrs.get("boundary_forcing", "none"),
                 "grid_point": {"lat": float(p.lat), "lon": float(p.lon), "region": region,
-                               "elevation_m": _r(p.elevation_m, 0) if "elevation_m" in p else None},
-                "notes": ["tp_6h_mm = rain accumulated in the 6 hours ending at valid_time",
-                          "times: local = UTC+7", "typical_error = RMSE of the model on the 2026 test year"],
+                               "elevation_m": _r(p.elevation_m, 0) if "elevation_m" in p else None,
+                               "in_boundary_band": in_band},
+                "notes": notes,
                 "series": rows}
 
     @staticmethod
