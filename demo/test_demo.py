@@ -28,7 +28,7 @@ def _write(d: Path, init="2026-10-21T00", storm=(15.0, 125.0), attrs=None):
         return x.reshape(-1, 6)
     fc = np.stack([f(h) for h in range(6, 73, 6)])
     reg = (LO < 110).astype(np.int8).ravel()
-    ds = forecast_to_dataset(fc, CH, lats, lons, np.datetime64(init), "test", SURFACE_FIELDS, fc + 0.1, f(0),
+    ds = forecast_to_dataset(fc, CH, lats, lons, np.datetime64(init), "v3_star_r12", SURFACE_FIELDS, fc + 0.1, f(0),
                              static2d={"region": reg, "elevation_m": reg * 100.0})
     ds.attrs.update(attrs or {})
     d.mkdir(parents=True, exist_ok=True)
@@ -46,7 +46,7 @@ def test_runs_and_point(store):
     runs = store.runs()
     assert [r["init_time_utc"] for r in runs] == ["2026-10-21T00:00", "2026-10-20T12:00"]
     assert runs[0]["init_time_local"] == "2026-10-21 07:00" and runs[0]["leads_h"][0] == 0 and runs[0]["has_era5"]
-    p = store.point(21.03, 105.85)
+    p = store.point(21.03, 105.85, include_truth=True)
     s = p["series"]
     assert len(s) == 13 and s[0]["kind"] == "initial_state_era5" and "typical_error" not in s[0]
     assert s[4]["lead_h"] == 24 and s[4]["valid_time_local"] == "2026-10-22 07:00"
@@ -156,3 +156,32 @@ def test_chat_drops_unsupported_reasoning_effort(store):
     bot = WeatherChat(store, Gazetteer(), client=fake, model="old-model")
     assert bot.reply([{"role": "user", "content": "Hà Nội?"}])["answer"].startswith("Hà Nội:")
     assert bot.extra == {}
+
+
+def test_model_key_and_truth_kept_from_chat(tmp_path):
+    """R2-16: unknown model/boundary pairs get no error table; R2-06: the chatbot never sees ERA5 values."""
+    from store import ForecastStore, model_key
+    from chat import WeatherChat
+    from store import Gazetteer
+    assert model_key({"model": "v3_star_r12", "boundary_forcing": "none"}) == "v3"
+    assert model_key({"model": "v4_star + AIFS boundary", "boundary_forcing": "aifs_open forecast in the boundary band"}) == "v4_aifs"
+    assert model_key({"model": "v4_star", "boundary_forcing": "ERA5 of the valid time in the boundary band"}) == "unknown"
+    _write(tmp_path, "2026-10-23T00", attrs={"model": "v4_star", "boundary_forcing": "ERA5 of the valid time (upper bound)"})
+    s = ForecastStore(tmp_path)
+    assert s.runs()[0]["model_label"].endswith("(no error table)")
+    pt = s.point(10, 120)
+    assert all("typical_error" not in r and "era5" not in r for r in pt["series"])
+    assert "era5" in s.point(10, 120, include_truth=True)["series"][3]
+    res = WeatherChat(s, Gazetteer(), client=object()).call_tool("get_point_forecast", {"lat": 10, "lon": 120}, None)
+    assert '"era5":' not in json.dumps(res)
+
+
+def test_boundary_band_has_no_typical_error(tmp_path):
+    from store import ForecastStore
+    _write(tmp_path, "2026-10-22T00", attrs={"boundary_forcing": "aifs_open forecast in the boundary band",
+                                              "model": "v4_star + AIFS boundary"})
+    s = ForecastStore(tmp_path)
+    edge, inner = s.point(-10.5, 120), s.point(10, 120)
+    assert edge["grid_point"]["in_boundary_band"] and "typical_error" not in edge["series"][3]
+    assert not inner["grid_point"]["in_boundary_band"] and "typical_error" in inner["series"][3]
+

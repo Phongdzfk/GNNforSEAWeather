@@ -318,6 +318,58 @@ NOTEBOOKS = {
             "print(open('/kaggle/working/v4_star/eval_mask_bnd-aifs/eval_config.json').read())",
         ],
     },
+    "07_fig_satellite": {
+        "title": "07 · Số liệu cho hình vệ tinh: ảnh MERGIR gốc, Tb trên ô 0.25° và ERA5 cùng thời điểm",
+        "intro": "**Accelerator: None** (chỉ CPU), Internet không cần, khoảng 5 phút.\n"
+                 "**Input cần gắn:** output `00a` (stats), `00c` (cache test 2026) và dataset/notebook chứa file MERGIR năm 2026 "
+                 "(`merg_2026*.nc4`, cùng input đã dùng khi chạy `00c`).\n\n"
+                 "Kết quả: `/kaggle/working/fig_satellite.npz` (khoảng 2–3 MB). Tải file này về và gửi lại.",
+        "cells": [
+            "WHEN = '2026-07-23T00'          # bão Noul trên biển phía đông Philippines\n"
+            "BOX  = (8.0, 26.0, 112.0, 135.0) # lat_min, lat_max, lon_min, lon_max",
+            "import numpy as np, xarray as xr\n"
+            "from wfsea.config import load_config\n"
+            "from wfsea.cli import _ensure_cache, _stats_dir\n"
+            "from wfsea.data.memmap import open_cache\n"
+            "from wfsea.data.stats import load_stats\n"
+            "from wfsea.data.preprocess import nasa_files, regrid_tb\n"
+            "cfg = load_config('configs/v2.yaml', ['paths.scratch=/kaggle/tmp/c'])\n"
+            "cache = open_cache(_ensure_cache(cfg, 'test', build=False))\n"
+            "stats = load_stats(_stats_dir(cfg))\n"
+            "t = int(np.argmin(np.abs(cache.times - np.datetime64(WHEN))))\n"
+            "print('cache time', cache.times[t], '| tb_subgrid', cache.tb_subgrid)",
+            "# 1) Ảnh MERGIR gốc (~4 km) tại đúng thời điểm (lát :00 của file)\n"
+            "tag = WHEN.replace('-', '').replace('T', '')[:10]\n"
+            "f = [p for p in nasa_files(cfg['paths'].get('nasa_raw_root'), 2026) if f'merg_{tag}' in p][0]; print(f)\n"
+            "ds = xr.open_dataset(f, engine='h5netcdf')\n"
+            "tb = ds['Tb' if 'Tb' in ds else 'IR']\n"
+            "if 'time' in tb.dims:\n"
+            "    tb = tb.sel(time=tb.time.dt.minute == 0).isel(time=0)\n"
+            "la0, la1, lo0, lo1 = BOX\n"
+            "lat_desc = bool(tb.lat[0] > tb.lat[-1])\n"
+            "raw = tb.sel(lat=slice(la1, la0) if lat_desc else slice(la0, la1), lon=slice(lo0, lo1)).load()\n"
+            "print('raw', raw.shape, float(raw.min()), float(raw.max()))",
+            "# 2) Cùng hàm gộp ô của pipeline (box mean + 4 thống kê dưới ô) trên lưới 0.25° của mô hình\n"
+            "glat = cache.lats[(cache.lats >= la0) & (cache.lats <= la1)]\n"
+            "glon = cache.lons[(cache.lons >= lo0) & (cache.lons <= lo1)]\n"
+            "cell = regrid_tb(raw.drop_vars('time', errors='ignore').expand_dims(time=[np.datetime64(WHEN)]), glat, glon, 'box_mean', subgrid=True)\n"
+            "cell = cell.isel(time=0) if 'time' in cell.dims else cell\n"
+            "print({k: (float(np.nanmin(cell[k])), float(np.nanmax(cell[k]))) for k in cell.data_vars})",
+            "# 3) ERA5 cùng thời điểm từ cache (đổi về đơn vị vật lý) và mask Tb mà mô hình nhận\n"
+            "names = [v if l is None else f'{v}{l}' for v, l in cache.channels]\n"
+            "st = stats.denorm(np.asarray(cache.mm['state'][t], np.float32), cache.channels).reshape(len(cache.lats), len(cache.lons), -1)\n"
+            "ii = np.where((cache.lats >= la0) & (cache.lats <= la1))[0]; jj = np.where((cache.lons >= lo0) & (cache.lons <= lo1))[0]\n"
+            "sub = st[np.ix_(ii, jj)]\n"
+            "mask = np.asarray(cache.mm['tbmask'][t]).reshape(len(cache.lats), len(cache.lons))[np.ix_(ii, jj)]\n"
+            "out = dict(when=WHEN, raw_tb=raw.values.astype(np.float32), raw_lat=raw.lat.values, raw_lon=raw.lon.values,\n"
+            "           lat=glat, lon=glon, tb_mean=cell['Tb'].values, tb_min=cell['Tb_min'].values, tb_std=cell['Tb_std'].values,\n"
+            "           tb_f235=cell['Tb_f235'].values, tb_f208=cell['Tb_f208'].values, tb_mask_model=mask,\n"
+            "           msl=sub[..., names.index('msl')], u10=sub[..., names.index('u10')], v10=sub[..., names.index('v10')],\n"
+            "           t2m=sub[..., names.index('t2m')], tp=sub[..., names.index('tp')])\n"
+            "np.savez_compressed('/kaggle/working/fig_satellite.npz', **out)\n"
+            "import os; print({k: np.shape(v) for k, v in out.items()}, os.path.getsize('/kaggle/working/fig_satellite.npz') / 1e6, 'MB')",
+        ],
+    },
 }
 
 
