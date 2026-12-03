@@ -370,6 +370,136 @@ NOTEBOOKS = {
             "import os; print({k: np.shape(v) for k, v in out.items()}, os.path.getsize('/kaggle/working/fig_satellite.npz') / 1e6, 'MB')",
         ],
     },
+    "08_weathernext_mini": {
+        "title": "08 · WeatherNext 2 Mini (Google DeepMind) chạy từ ERA5 cho 120 lần khởi đầu năm test",
+        "intro": "**Accelerator: GPU P100** (hoặc **TPU v5e-8** nếu có: nhanh hơn nhiều), **Internet: On** (bắt buộc).\n"
+                 "Mô hình: checkpoint mở `WeatherNextCyclones_Mini_<2024` (1°, huấn luyện đến hết 2023 → năm 2026 hoàn toàn mới với nó). "
+                 "Khởi tạo từ **ERA5** (kho ARCO-ERA5 công khai trên Google Cloud), giống v3*, nên phép so không bị lệch do trạng thái ban đầu.\n"
+                 "**Input cần gắn:** không cần. Chạy lại được: lần khởi đầu nào đã có file thì bỏ qua — nếu phiên 12 giờ hết giữa chừng, "
+                 "tạo version mới, gắn output của chính notebook này làm input và chạy tiếp (ô 2 tự chép file cũ sang).\n\n"
+                 "Kết quả: `/kaggle/working/wn2_mini/<YYYYMMDDHH>.npz` (120 file, mỗi file khoảng 3–6 MB). "
+                 "Không cần tải về: notebook 09 gắn output này để chấm điểm.",
+        "cells": [
+            "# 1) Cài WeatherNext (bản v0.3.0) và JAX cho đúng thiết bị. Chạy xong ô này thì KHÔNG cần restart.\n"
+            "import subprocess, sys, shutil\n"
+            "GPU = shutil.which('nvidia-smi') is not None\n"
+            "pip = lambda *a: subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', *a], check=True)\n"
+            "pip('--no-deps', 'git+https://github.com/google-deepmind/weathernext.git@v0.3.0')\n"
+            "pip('chex', 'dm-haiku', 'dm-tree', 'fiddle', 'jraph', 'trimesh', 'rtree', 'pyproj', 'dinosaur-dycore',\n"
+            "    'xarray_tensorstore', 'h5netcdf', 'gcsfs', 'google-cloud-storage', 'xarray<=2026.2.0',\n"
+            "    'gdm-xarray-jax @ git+https://github.com/google-deepmind/xarray_jax.git@v0.1.1')\n"
+            "if GPU:\n"
+            "    pip('-U', 'jax[cuda12]')\n"
+            "else:\n"
+            "    pip('-U', 'jax[tpu]', '-f', 'https://storage.googleapis.com/jax-releases/libtpu_releases.html')\n"
+            "import jax; print('JAX', jax.__version__, '| backend:', jax.default_backend(), '| devices:', jax.local_devices())\n"
+            "assert jax.default_backend() in ('gpu', 'tpu'), 'JAX không thấy GPU/TPU: kiểm tra Accelerator rồi chạy lại ô này'",
+            "# 2) Tham số. N_MEMBERS phải chia hết cho số thiết bị (P100: 1, T4×2: 2, TPU v5e-8: 8).\n"
+            "import json, os, glob, time, dataclasses\n"
+            "from pathlib import Path\n"
+            "import numpy as np, xarray as xr\n"
+            "N_MEMBERS = 8 if jax.default_backend() == 'tpu' else 4\n"
+            "N_STEPS   = 12                                   # 72 h\n"
+            "BUDGET_H  = 11.0                                 # dừng an toàn trước giới hạn 12 giờ của Kaggle\n"
+            "OUT = Path('/kaggle/working/wn2_mini'); OUT.mkdir(parents=True, exist_ok=True)\n"
+            "for f in glob.glob('/kaggle/input/**/wn2_mini/*.npz', recursive=True):   # tiếp tục từ lần chạy trước\n"
+            "    if not (OUT / Path(f).name).exists(): shutil.copy(f, OUT)\n"
+            "STARTS = json.load(open(f'{DEST}/kaggle/data/test_starts_2026.json'))       # đúng 120 lần khởi đầu của v3*\n"
+            "from wfsea.config import load_config\n"
+            "from wfsea.constants import channel_name, make_channels\n"
+            "d = load_config('configs/v2.yaml')['data']\n"
+            "CHANNELS = [channel_name(v, l) for v, l in make_channels(d['surface_vars'], d['pressure_vars'], d['pressure_levels'])]\n"
+            "print(len(STARTS), 'lần khởi đầu,', len(list(OUT.glob('*.npz'))), 'đã có |', len(CHANNELS), 'kênh')",
+            "# 3) Tải cấu hình, trọng số và một file mẫu 1° (dùng làm khuôn dữ liệu) từ bucket công khai dm_graphcast\n"
+            "from google.cloud import storage\n"
+            "from weathernext.utils import checkpoint, data_utils, fiddle_config_io, rollout\n"
+            "from weathernext.weathernext2 import fgn\n"
+            "import haiku as hk, xarray_jax\n"
+            "MODEL, SPLIT = 'WeatherNextCyclones_Mini', '2024'\n"
+            "bucket = storage.Client.create_anonymous_client().get_bucket('dm_graphcast')\n"
+            "config = fiddle_config_io.get_fiddle_config_by_name(f'weathernext2/configs/{MODEL}')\n"
+            "with bucket.blob(f'weathernext2/params/{MODEL}_<{SPLIT}.npz').open('rb') as f:\n"
+            "    ckpt = checkpoint.load(f, fgn.CheckPoint)\n"
+            "tpl = 'weathernext2/dataset/source-hres_forecast_init-2024-10-07 00:00:00_res-1.0_levels-13_steps-12.nc'\n"
+            "with bucket.blob(tpl).open('rb') as f:\n"
+            "    template = xr.load_dataset(f).compute()\n"
+            "task = config.task\n"
+            "print(template.sizes, '\\ninputs:', task.input_variables)",
+            "# 4) Hàm dự báo (theo notebook demo của DeepMind): GPU dùng attention 'triblockdiag', TPU chỉnh block size\n"
+            "kw = config.predictor_kwargs['noisy_function_kwargs']['mesh_model_ctor'].keywords['transformer_kwargs']\n"
+            "if jax.default_backend() == 'gpu':\n"
+            "    kw['attention_type'] = 'triblockdiag_mha'\n"
+            "else:\n"
+            "    kw.update({k: 128 for k in ['block_q', 'block_kv', 'block_kv_compute', 'block_q_dkv', 'block_kv_dkv', 'block_kv_dkv_compute']})\n"
+            "cfg_inf = fgn.PredictorConfig(task=config.task, predictor_constructor=config.predictor_constructor,\n"
+            "                              predictor_kwargs=config.predictor_kwargs, predictor_wrappers=config.predictor_wrappers[:-1])\n"
+            "@hk.transform\n"
+            "def run_forward(inputs, targets_template, forcings):\n"
+            "    return fgn.construct_predictor(cfg_inf)(inputs, targets_template=targets_template, forcings=forcings)\n"
+            "run_jit = jax.jit(lambda rng, i, t, f: run_forward.apply(ckpt.params, rng, i, t, f))\n"
+            "run_pmap = xarray_jax.pmap(run_jit, dim='sample')\n"
+            "rngs = np.stack([jax.random.fold_in(jax.random.PRNGKey(0), i) for i in range(N_MEMBERS)], axis=0)",
+            "# 5) ERA5 đầu vào từ ARCO-ERA5 (mở 1 lần; mỗi lần khởi đầu đọc 2 thời điểm t0−6h và t0, lấy điểm 1°)\n"
+            "from wfsea.evaluation.weathernext import ARCO_URL, WeatherNextCached, arco_inputs_1deg, fill_template, pack_forecast\n"
+            "arco = xr.open_zarr(ARCO_URL, chunks=None, storage_options=dict(token='anon'))\n"
+            "print('ARCO-ERA5 đến:', arco.attrs.get('valid_time_stop_era5t') or arco.time.values[-1])\n"
+            "def forecast(t0):\n"
+            "    t0 = np.datetime64(t0, 'ns')\n"
+            "    fields = arco_inputs_1deg(arco, [t0 - np.timedelta64(6, 'h'), t0])\n"
+            "    batch = fill_template(template, fields, t0)\n"
+            "    inp, tgt, frc = data_utils.extract_inputs_targets_forcings(\n"
+            "        batch, target_lead_times=slice('6h', f'{N_STEPS * 6}h'), **dataclasses.asdict(task))\n"
+            "    chunks = list(rollout.chunked_prediction_generator_multiple_runs(\n"
+            "        predictor_fn=run_pmap, rngs=rngs, inputs=inp, targets_template=tgt * np.nan, forcings=frc,\n"
+            "        num_steps_per_chunk=1, num_samples=N_MEMBERS, pmap_devices=jax.local_devices()))\n"
+            "    return xr.combine_by_coords(chunks), fields",
+            "# 6) Thử 1 lần khởi đầu: so +6 h với ERA5 tại thời điểm đó (t2m phải lệch cỡ 1 K, không phải hàng chục K)\n"
+            "t0 = STARTS[60]\n"
+            "tic = time.time(); pred, fields = forecast(t0); print(f'1 lần khởi đầu: {time.time() - tic:.0f} s (lần đầu gồm cả biên dịch JIT)')\n"
+            "truth = arco_inputs_1deg(arco, [np.datetime64(t0, 'ns') + np.timedelta64(6, 'h')] * 2)\n"
+            "p = pack_forecast(pred, CHANNELS, N_STEPS, box=(-90, 90, 0, 359))\n"
+            "i = CHANNELS.index('t2m'); e = p['member0'][0, i] - truth['2m_temperature'][0]\n"
+            "print('t2m +6h − ERA5 toàn cầu: RMSE =', float(np.sqrt(np.nanmean(e ** 2))), 'K')\n"
+            "print('các kênh thiếu:', [c for c in CHANNELS if np.isnan(p['member0'][:, CHANNELS.index(c)]).all()])",
+            "# 7) Chạy cả 120 lần khởi đầu (bỏ qua file đã có; dừng khi gần hết giờ)\n"
+            "T0 = time.time(); done = 0\n"
+            "for t0 in STARTS:\n"
+            "    f = OUT / f'{WeatherNextCached.key(t0)}.npz'\n"
+            "    if f.exists():\n"
+            "        continue\n"
+            "    if (time.time() - T0) / 3600 > BUDGET_H:\n"
+            "        print('Hết thời gian: tạo version mới, gắn output này làm input và chạy tiếp.'); break\n"
+            "    tic = time.time()\n"
+            "    pred, _ = forecast(t0)\n"
+            "    np.savez_compressed(f, init=np.str_(t0), **pack_forecast(pred, CHANNELS, N_STEPS))\n"
+            "    done += 1\n"
+            "    print(f'{t0}: {time.time() - tic:.0f} s  ({len(list(OUT.glob(\"*.npz\")))}/{len(STARTS)})', flush=True)\n"
+            "print('xong', len(list(OUT.glob('*.npz'))), '/', len(STARTS))",
+        ],
+    },
+    "09_eval_weathernext": {
+        "title": "09 · Chấm WeatherNext Mini cùng v3* và AIFS trên đúng 120 lần khởi đầu",
+        "intro": "**GPU T4 ×1, Internet: On** (để đọc AIFS từ dynamical.org), khoảng 1–2 giờ.\n"
+                 "**Input cần gắn:** output `00a` (stats), `00c` (cache test + climatology), output notebook train có `v3_star_r12/best.pt`, "
+                 "và output notebook `08` (thư mục `wn2_mini`).\n\n"
+                 "Chấm theo cặp, cùng ERA5 làm đáp án. Vùng `grid1deg` = các điểm lưới đúng độ nguyên (lưới gốc 1° của WeatherNext Mini), "
+                 "để so công bằng ở độ phân giải của nó. `wn2_mini` = 1 thành viên tổ hợp (giống dự báo tất định), "
+                 "`wn2_mini_mean` = trung bình tổ hợp.\n\n"
+                 "Kết quả: `/kaggle/working/v3_star_r12/eval_mask/` — tải cả thư mục về (đổi tên thành `eval_mask_wn` để khỏi lẫn).",
+        "cells": [
+            "!pip install -q 'dynamical-catalog>=0.8.0'\n"
+            "CKPT = 'v3_star_r12/best.pt'\n"
+            "!wfsea evaluate --config configs/v2.yaml --ckpt {CKPT} eval.split=test eval.tb_policy=mask eval.n_starts=120 \\\n"
+            "    \"eval.external=[wn2_mini,wn2_mini_mean,aifs]\" \"eval.regions=[all,land,sea,mountain,plain,grid1deg]\" paths.scratch=/kaggle/tmp/c",
+            "import pandas as pd, json\n"
+            "o = '/kaggle/working/v3_star_r12/eval_mask'\n"
+            "d = pd.read_csv(f'{o}/metrics_raw.csv')\n"
+            "for reg in ['all', 'grid1deg']:\n"
+            "    x = d[(d.region == reg) & d.channel.isin(['t2m', 'u10', 'v10', 'msl', 'z500']) & d.lead_h.isin([24, 72])]\n"
+            "    print(reg); display(x.groupby(['channel', 'lead_h', 'model']).rmse.mean().unstack().round(3))\n"
+            "print(json.load(open(f'{o}/eval_config.json')))",
+        ],
+    },
 }
 
 

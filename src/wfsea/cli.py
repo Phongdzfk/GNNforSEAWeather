@@ -380,6 +380,16 @@ def main(argv=None):
                 if name == "aifs_open":
                     from wfsea.evaluation.opendata import AifsOpenData
                     externals[name] = AifsOpenData(cache.lats, cache.lons, cache.channels, aifs_cache)
+                elif name.startswith("wn2_mini"):
+                    from wfsea.constants import channel_name
+                    from wfsea.evaluation.weathernext import SOURCES, WeatherNextCached
+                    wdir = e.get("wn_cache")
+                    if not wdir:
+                        from wfsea.config import find_dir
+                        wdir = find_dir("wn2_mini")             # attached output of notebook 08
+                    externals[name] = WeatherNextCached(cache.lats, cache.lons,
+                                                        [channel_name(v, l) for v, l in cache.channels],
+                                                        wdir, kind=SOURCES[name])
                 else:
                     from wfsea.constants import channel_name
                     from wfsea.evaluation.external import ExternalForecast
