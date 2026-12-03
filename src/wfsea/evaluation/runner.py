@@ -44,13 +44,7 @@ def evaluate(models: dict, spec, cache: SplitCache, stats, clim: np.ndarray, out
     w /= w.mean()
     static_phys = {v: cache.static[:, i] * stats.std[v] + stats.mean[v] for i, v in enumerate(cache.meta["static_vars"])}
     masks = {k: m for k, m in region_masks(static_phys).items() if k in regions}
-    if "grid1deg" in regions:                    # points at whole degrees: native grid of 1° benchmarks
-        from wfsea.evaluation.weathernext import grid1deg_mask
-        masks["grid1deg"] = grid1deg_mask(cache.lats, cache.lons)
-    # bmask = band FORCED with ERA5 during the rollout (v4); score_mask = band EXCLUDED from scores.
-    # Scoring a non-boundary model on the same interior as v4 (score_mask only) keeps the comparison fair.
-    excl = score_mask if score_mask is not None else bmask
-    if excl is not None and excl.any():
+    if bmask is not None and bmask.any():
         # Boundary band is forced with ERA5 → score every model on the interior only (fair comparison).
         masks = {k: m & ~excl for k, m in masks.items()}
         w = w * (~excl)
