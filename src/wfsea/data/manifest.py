@@ -36,7 +36,9 @@ def build_manifest(cache_dirs: dict[str, str | Path], out_path: str | Path, chec
             parts.append(part)
         entry = {"years": cache.meta["years"], "T": int(cache.T), "C": int(cache.C),
                  "time_start": str(cache.times[0])[:16], "time_end": str(cache.times[-1])[:16],
-                 "n_valid_samples": int(len(cache.valid_starts())), "channels": [list(c) for c in cache.channels],
+                 "n_valid_samples": int(len(cache.valid_starts())),
+                 "n_valid_windows": {str(k): int(len(cache.valid_starts(n_future=k))) for k in (1, 4, 12)},
+                 "channels": [list(c) for c in cache.channels],
                  "gaps": sum((p["gaps"] for p in parts), []), "parts": parts}
         if len(parts) == 1:   # flat keys kept for the single-part case
             entry.update({k: parts[0][k] for k in ("nan_count", "tb_coverage", "fp16_relative_rmse")})

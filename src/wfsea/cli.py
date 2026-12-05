@@ -261,7 +261,9 @@ def main(argv=None):
         caches = {s: _ensure_cache(cfg, s, build=not (ON_KAGGLE and s == "train")) for s in ("train", "val", "test")}
         m = build_manifest(caches, out / "data_manifest.json", checksum=not args.no_checksum)
         for s, e in m["splits"].items():
-            print(f"{s:5s} {e['time_start']} → {e['time_end']}  T={e['T']}  valid={e['n_valid_samples']}  gaps={len(e['gaps'])}")
+            w = e["n_valid_windows"]
+            print(f"{s:5s} {e['time_start']} → {e['time_end']}  T={e['T']}  windows K=1/4/12: "
+                  f"{w['1']}/{w['4']}/{w['12']}  gaps={len(e['gaps'])}")
         print("split overlap:", m["split_overlap"] or "none ✓")
 
     elif cmd == "climatology":
@@ -374,6 +376,39 @@ def main(argv=None):
                 save_climatology(clim, cp, cfg["data"]["train_years"], cache.channels)
             from wfsea.evaluation.runner import evaluate
             e = cfg["eval"]
+            externals = {}
+            aifs_cache = e.get("boundary_cache") or Path(cfg["paths"]["scratch"]) / "aifs_open"
+            for name in e.get("external") or []:
+                if name == "aifs_open":
+                    from wfsea.evaluation.opendata import AifsOpenData
+                    externals[name] = AifsOpenData(cache.lats, cache.lons, cache.channels, aifs_cache)
+                elif name.startswith("wn2_mini"):
+                    from wfsea.constants import channel_name
+                    from wfsea.evaluation.weathernext import SOURCES, WeatherNextCached
+                    wdir = e.get("wn_cache")
+                    if not wdir:
+                        from wfsea.config import find_dir
+                        wdir = find_dir("wn2_mini")             # attached output of notebook 08
+                    externals[name] = WeatherNextCached(cache.lats, cache.lons,
+                                                        [channel_name(v, l) for v, l in cache.channels],
+                                                        wdir, kind=SOURCES[name])
+                else:
+                    from wfsea.constants import channel_name
+                    from wfsea.evaluation.external import ExternalForecast
+                    externals[name] = ExternalForecast(name, cache.lats, cache.lons,
+                                                       [channel_name(v, l) for v, l in cache.channels],
+                                                       cache_dir=Path(cfg["paths"]["scratch"]) / "external")
+                print(f"[eval] external benchmark: {name}", flush=True)
+            bsrc_name = (e.get("boundary_source") or "era5").lower()
+            boundary_source = None
+            if bsrc_name == "aifs_open":
+                if not bmask.any():
+                    raise SystemExit("eval.boundary_source=aifs_open needs a checkpoint trained with boundary forcing (v4*)")
+                from wfsea.evaluation.opendata import AifsOpenData
+                boundary_source = AifsOpenData(cache.lats, cache.lons, cache.channels, aifs_cache)
+                print(f"[eval] boundary band forced with AIFS Open Data (cache {aifs_cache})", flush=True)
+            elif bsrc_name != "era5":
+                raise SystemExit(f"unknown eval.boundary_source {bsrc_name!r} (era5 | aifs_open)")
             evaluate({mcfg.get("model", {}).get("name", "gnn"): model}, spec, cache, stats, clim,
                      out / (mcfg.get("run_name") or cfg["run_name"]) / (f"eval_{e['tb_policy']}" + (f"_int{sw:g}" if score_mask is not None else "")
                           + ("_bnd-aifs" if boundary_source is not None else "")),
