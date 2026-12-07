@@ -126,8 +126,12 @@ def pack_aiwp(ds, channel_names, n_steps: int = 12, box=(-12.0, 30.0, 91.0, 143.
                 a = a * G
         if var == "msl" and np.nanmedian(a) < 2000:
             a = a * 100.0                                             # hPa → Pa
-        if var == "tp" and (src == "apcp" or np.nanmax(a) > 1.0):
-            a = a / 1000.0                                            # kg m⁻² (mm) → m, as in ERA5
+        if var == "tp":                                               # 6-hour accumulation, m in ERA5
+            units = str(da.attrs.get("units", "")).replace("**", "").replace("^", "").strip()
+            a = np.where(np.abs(a) > 1e5, np.nan, a)                  # undecoded fill values
+            if units in ("mm", "kg m-2", "kg/m2", "kg m-2 s-1") or (units != "m" and np.nanmax(a) > 1.0):
+                a = a / 1000.0
+            a = np.clip(a, 0.0, None)
         out[:k, c] = a[:k]
     return {"lat": lat.astype(np.float32), "lon": lon.astype(np.float32), "channels": np.array(channel_names),
             "member0": out, "n_members": np.int32(1)}

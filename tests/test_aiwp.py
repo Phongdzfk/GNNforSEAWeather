@@ -25,7 +25,7 @@ def _run(fn, height=False, n_t=41):
     return xr.Dataset(
         {"t2": (("time", "latitude", "longitude"), base),
          "msl": (("time", "latitude", "longitude"), base * 0 + 101000.0),
-         "apcp": (("time", "latitude", "longitude"), base * 0 + 5.0),                  # mm per 6 h
+         "apcp": (("time", "latitude", "longitude"), base * 0 + 5.0, {"units": "kg m-2"}),  # mm per 6 h
          ("gh" if height else "z"): (("time", "level", "latitude", "longitude"), z),
          "q": (("time", "level", "latitude", "longitude"), np.repeat(base[:, None], 13, 1) * 1e-5)},
         coords={"latitude": lat, "longitude": lon, "level": LEVELS, "time": np.arange(n_t) * np.timedelta64(6, "h")})
@@ -44,6 +44,10 @@ def test_pack_units_and_read_back(tmp_path):
         z500 = m[:, 4]
         assert 5.0e4 < np.nanmedian(z500) < 6.0e4, "z500 must be geopotential (m² s⁻²)"
         assert 0 < np.nanmedian(m[:, 5]) < 2.0e3                                       # z1000 ≈ 110 m · g
+    ds = _run(fn); ds["apcp"] = ds["apcp"] * 0.001; ds["apcp"].attrs["units"] = "m"
+    ds["apcp"].values[3, 80, 100] = 9.96921e36                                               # fill value
+    m2 = pack_aiwp(ds, names, n_steps=12)["member0"]
+    assert np.isclose(np.nanmax(m2[:, 3]), 0.005) and np.isnan(m2[2, 3]).any()
     np.savez(tmp_path / "2026072300.npz", **p)
     lats = np.arange(28.5, -11.01, -0.25); lons = np.arange(92.0, 142.01, 0.25)
     cf = CachedForecast(lats, lons, names, tmp_path)
