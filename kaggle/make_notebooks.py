@@ -371,13 +371,13 @@ NOTEBOOKS = {
         ],
     },
     "08_aiwp_download": {
-        "title": "08 · Tải dự báo GraphCast, Pangu-Weather, FourCastNet (kho AIWP của NOAA) cho các lần khởi đầu năm test",
+        "title": "08 · Tải dự báo GraphCast, Pangu-Weather, FourCastNet, Aurora (kho AIWP của NOAA) cho các lần khởi đầu năm test",
         "intro": "**Accelerator: None (CPU), Internet: On** (bắt buộc). **Input cần gắn:** không cần.\n"
                  "NOAA chạy sẵn 3 mô hình AI này 2 lần/ngày (00 và 12 UTC) từ phân tích IFS và lưu công khai trên AWS "
                  "(`s3://noaa-oar-mlwp-data`). Notebook chỉ đọc file từ xa, cắt miền Đông Nam Á và 12 bước đầu (72 h), "
                  "rồi lưu mỗi lần khởi đầu thành 1 file nhỏ. Chỉ có 60/120 lần khởi đầu test (00/12 UTC).\n"
                  "**Chạy ô 3 trước** (xem cấu trúc 1 file) và gửi output; ổn thì chạy ô 4. Chạy lại được: file đã có thì bỏ qua.\n\n"
-                 "Kết quả: `/kaggle/working/aiwp_graphcast/`, `aiwp_pangu/`, `aiwp_fourcastnet/` (mỗi thư mục ≤60 file `<YYYYMMDDHH>.npz`).",
+                 "Kết quả: `/kaggle/working/aiwp_graphcast/`, `aiwp_pangu/`, `aiwp_fourcastnet/`, `aiwp_aurora/` (mỗi thư mục ≤60 file `<YYYYMMDDHH>.npz`).",
         "cells": [
             "!pip install -q s3fs h5netcdf h5py xarray\n"
             "import json, time, glob, shutil\n"
@@ -396,14 +396,17 @@ NOTEBOOKS = {
             "def open_remote(key):\n"
             "    return xr.open_dataset(fs.open(key, block_size=2**24), engine='h5netcdf')\n"
             "for name, code in MODELS.items():\n"
-            "    key = find_file(fs, code, STARTS[0])\n"
+            "    key = next((k for k in (find_file(fs, code, s) for s in STARTS) if k), None)   # first start the archive has\n"
+            "    t0 = time.time()\n"
             "    print('==', name, key, f'{fs.size(key) / 1e9:.2f} GB' if key else '')\n"
             "    if key:\n"
             "        ds = open_remote(key); print(describe(ds))\n"
             "        p = pack_aiwp(ds, CHANNELS)\n"
             "        for ch in ['t2m', 'u10', 'msl', 'z500', 'q850', 'tp']:\n"
             "            a = p['member0'][:, CHANNELS.index(ch)]\n"
-            "            print(f'   {ch:5s} +6h mean {np.nanmean(a[0]):12.4f}  +72h mean {np.nanmean(a[-1]):12.4f}  NaN {np.isnan(a).mean():.0%}')",
+            "            print(f'   {ch:5s} +6h mean {np.nanmean(a[0]) if np.isfinite(a).any() else np.nan:12.4f}  NaN {np.isnan(a).mean():.0%}')\n"
+            "        print(f'   đọc + cắt 1 file: {time.time() - t0:.0f} s')\n"
+            "print({n: sum(find_file(fs, c, s) is not None for s in STARTS) for n, c in MODELS.items()}, 'trên', len(STARTS), 'lần khởi đầu')",
             "# 4) Tải hết (khoảng vài phút/lần khởi đầu/mô hình)\n"
             "t_all = time.time(); missing = {}\n"
             "for name, code in MODELS.items():\n"
@@ -428,7 +431,7 @@ NOTEBOOKS = {
         ],
     },
     "09_eval_aiwp": {
-        "title": "09 · Chấm GraphCast, Pangu-Weather, FourCastNet cùng GNN-L-Sat-R12 trên các lần khởi đầu chung",
+        "title": "09 · Chấm GraphCast, Pangu-Weather, FourCastNet, Aurora cùng GNN-L-Sat-R12 trên các lần khởi đầu chung",
         "intro": "**GPU T4 ×1, Internet: Off** được. Khoảng 1 giờ.\n"
                  "**Input cần gắn:** output `00a` (stats), `00c` (cache test + climatology), output notebook train có "
                  "`v3_star_r12/best.pt`, và output notebook `08_aiwp_download`.\n\n"
@@ -437,7 +440,7 @@ NOTEBOOKS = {
         "cells": [
             "CKPT = 'v3_star_r12/best.pt'\n"
             "!wfsea evaluate --config configs/v2.yaml --ckpt {CKPT} eval.split=test eval.tb_policy=mask eval.n_starts=120 \\\n"
-            "    \"eval.external=[aiwp_graphcast,aiwp_pangu,aiwp_fourcastnet]\" paths.scratch=/kaggle/tmp/c",
+            "    \"eval.external=[aiwp_graphcast,aiwp_pangu,aiwp_fourcastnet,aiwp_aurora]\" paths.scratch=/kaggle/tmp/c",
             "import pandas as pd, json\n"
             "o = '/kaggle/working/v3_star_r12/eval_mask'\n"
             "d = pd.read_csv(f'{o}/metrics_raw.csv')\n"

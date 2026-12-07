@@ -1,7 +1,8 @@
 """Published AI forecasts from NOAA's AI Weather Prediction archive (AIWP, s3://noaa-oar-mlwp-data) as extra
-benchmarks: GraphCast (operational, Google DeepMind), Pangu-Weather (Huawei) and FourCastNet v2-small (NVIDIA).
+benchmarks: GraphCast (operational, Google DeepMind), Pangu-Weather (Huawei), FourCastNet v2-small (NVIDIA) and
+Aurora (Microsoft, 2025).
 
-NOAA runs the three models twice a day (00 and 12 UTC) from the IFS analysis (directories `*_IFS`) and from the
+NOAA runs the models twice a day (00 and 12 UTC) from the IFS analysis (directories `*_IFS`) and from the
 GFS analysis, out to 240 h in 6-hour steps, on the 0.25° global grid, and stores one NetCDF file per run:
 `<MODEL>_v<NNN>_IFS/<YYYY>/<mmdd>/<MODEL>_v<NNN>_IFS_<YYYYmmddhh>_f000_f240_06.nc`. We use the IFS-initialised
 runs, the same starting point as the ECMWF benchmarks. Only the 00/12 UTC test starts have a run.
@@ -11,7 +12,7 @@ Two halves:
 1. Kaggle notebook 08_aiwp_download opens each needed file lazily on S3 (anonymous), crops the domain and the
    first 12 steps, maps the variables to our channel names and writes one `<init>.npz` per start (`pack_aiwp`).
 2. `CachedForecast` reads those files during `wfsea evaluate` (eval.external=[aiwp_graphcast, aiwp_pangu,
-   aiwp_fourcastnet]) and interpolates them bilinearly onto our grid, so they are scored by the same runner, on
+   aiwp_fourcastnet, aiwp_aurora]) and interpolates them bilinearly onto our grid, so they are scored by the same runner, on
    the same starts and against the same ERA5 truth as our models and AIFS. Missing starts are skipped.
 
 Variable names in the files are matched from a list of candidates and unit conventions are checked by value
@@ -25,8 +26,9 @@ from pathlib import Path
 import numpy as np
 
 BUCKET = "noaa-oar-mlwp-data"
-MODELS = {"aiwp_graphcast": "GRAP", "aiwp_pangu": "PANG", "aiwp_fourcastnet": "FOUR"}
-LABELS = {"aiwp_graphcast": "GraphCast", "aiwp_pangu": "Pangu-Weather", "aiwp_fourcastnet": "FourCastNet v2-small"}
+MODELS = {"aiwp_graphcast": "GRAP", "aiwp_pangu": "PANG", "aiwp_fourcastnet": "FOUR", "aiwp_aurora": "AURO"}
+LABELS = {"aiwp_graphcast": "GraphCast", "aiwp_pangu": "Pangu-Weather", "aiwp_fourcastnet": "FourCastNet v2-small",
+          "aiwp_aurora": "Aurora"}
 G = 9.80665
 # our variable → candidate names in AIWP files (first match wins)
 CANDS = {"t2m": ("t2", "t2m", "2t", "tmp2m", "2m_temperature"),
