@@ -127,7 +127,7 @@ eval:
                              # aifs_open = AIFS Single forecast from ECMWF Open Data (realistic, needs internet)
   boundary_cache: null       # where AIFS fields are cached (default <scratch>/aifs_open); reused by every run
   fetch_workers: 4           # `wfsea fetch-boundary`: parallel downloads
-  wn_cache: null             # WeatherNext Mini forecasts (npz from notebook 08); default: attached dir 'wn2_mini'
+  aiwp_cache: null           # folder holding aiwp_graphcast/, aiwp_pangu/, ... (npz from notebook 08); default: attached output
   maps_starts: 60            # `wfsea maps`: starts averaged in the RMSE-per-grid-point maps
   maps_case: null            # `wfsea maps`: case-study start (ISO time); null = strongest ERA5 10 m wind at +48 h
   maps_label: null           # name shown on the map figures (default: run name)

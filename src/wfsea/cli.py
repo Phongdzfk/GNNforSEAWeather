@@ -382,16 +382,15 @@ def main(argv=None):
                 if name == "aifs_open":
                     from wfsea.evaluation.opendata import AifsOpenData
                     externals[name] = AifsOpenData(cache.lats, cache.lons, cache.channels, aifs_cache)
-                elif name.startswith("wn2_mini"):
+                elif name.startswith("aiwp_"):
                     from wfsea.constants import channel_name
-                    from wfsea.evaluation.weathernext import SOURCES, WeatherNextCached
-                    wdir = e.get("wn_cache")
-                    if not wdir:
-                        from wfsea.config import find_dir
-                        wdir = find_dir("wn2_mini")             # attached output of notebook 08
-                    externals[name] = WeatherNextCached(cache.lats, cache.lons,
-                                                        [channel_name(v, l) for v, l in cache.channels],
-                                                        wdir, kind=SOURCES[name])
+                    from wfsea.evaluation.aiwp import MODELS, CachedForecast
+                    if name not in MODELS:
+                        raise SystemExit(f"unknown AIWP model {name!r}: {sorted(MODELS)}")
+                    from wfsea.config import find_dir
+                    adir = Path(e["aiwp_cache"]) / name if e.get("aiwp_cache") else find_dir(name)
+                    externals[name] = CachedForecast(cache.lats, cache.lons,
+                                                     [channel_name(v, l) for v, l in cache.channels], adir)
                 else:
                     from wfsea.constants import channel_name
                     from wfsea.evaluation.external import ExternalForecast

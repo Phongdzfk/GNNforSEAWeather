@@ -24,9 +24,9 @@ import pandas as pd  # noqa: E402
 COLS = ["model", "start", "lead_h", "channel", "region", "rmse"]
 CH = ["t2m", "u10", "z500"]
 UNITS = {"t2m": "K", "u10": "m/s", "z500": "m²/s²"}
-STYLE = [("v3", "v3* (no boundary forcing)", "#1f5fbf", "-", 2.4),
-         ("v4_aifs", "v4* + AIFS boundary (real forecast)", "#e08a1e", "-", 2.4),
-         ("v4_era5", "v4* + ERA5 boundary (upper bound)", "#c23b22", "--", 1.8),
+STYLE = [("v3", "GNN-L-Sat-R12 (no boundary forcing)", "#1f5fbf", "-", 2.4),
+         ("v4_aifs", "GNN-L-Sat-R12-BC, AIFS boundary", "#e08a1e", "-", 2.4),
+         ("v4_era5", "GNN-L-Sat-R12-BC, ERA5 boundary (upper bound)", "#c23b22", "--", 1.8),
          ("aifs", "ECMWF AIFS", "#111111", ":", 1.8)]
 
 
